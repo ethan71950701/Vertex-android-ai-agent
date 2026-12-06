@@ -372,16 +372,30 @@ public class RippleAccessibilityService extends AccessibilityService {
 
     /** 背景螢幕收掉了（任務結束、按停止）：把預覽窗也關掉。可以從任何執行緒呼叫。 */
     static void hidePreview() {
+        previewWanted = false;
         final RippleAccessibilityService s = instance;
         if (s == null) return;
         new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> { if (s.preview != null || s.previewHost != null || s.previewTouch != null) s.closePreview(); });
     }
 
-    /** 背景任務開始：預覽還沒開就開（使用者想看背景螢幕，不用先去點 Now Bar；已經開著就不動）。必須在主執行緒呼叫。 */
+    /** 預覽窗打不開（無障礙服務沒連上或已失效）：等服務重新接上（onServiceConnected）時自動補開。 */
+    private static volatile boolean previewWanted;
+
+    /**
+     * 背景任務開始：預覽還沒開就開（使用者想看背景螢幕，不用先去點 Now Bar；已經開著就不動）。必須在主執行緒呼叫。
+     * 使用者回報：有時任務照常做完，小窗卻沒出來、點通知也叫不出來。背景模式只靠 root 操作，無障礙服務沒連上（或系統那頭已失效、
+     * 加視窗被拒）時任務不受影響，但預覽窗是無障礙懸浮層，就開不起來。這時記下原因、用 root 把無障礙服務重新接上，接上後自動打開。
+     */
     static void showPreview(String sf) {
+        if (sf == null || sf.isEmpty()) return;
         RippleAccessibilityService s = instance;
-        if (s == null || sf == null || sf.isEmpty() || s.preview != null) return;
-        s.openPreview(sf);
+        if (s != null && s.preview != null) return;
+        if (s != null && s.openPreview(sf)) { previewWanted = false; return; }
+        previewWanted = true;
+        Context c = s != null ? s : App.ctx;
+        if (c == null) return;
+        LifeLog.add(c, s == null ? "預覽窗打不開：無障礙服務沒有連上，用 root 重新接上後自動打開" : "預覽窗打不開：無障礙懸浮層加不上去（服務可能已失效），用 root 重新接上後自動打開");
+        A11yGuard.rebind(c);
     }
 
     /** 接手狀態變了（agent2 的 takeover 指令，或使用者按預覽上的「接手／完成」）：必要時打開預覽，並更新預覽的外觀。 */
@@ -400,8 +414,9 @@ public class RippleAccessibilityService extends AccessibilityService {
         RippleAccessibilityService s = instance;
         if (s != null && s.previewTouch != null) s.previewTouch.armIdle();
     }
-    private void openPreview(String sf) {
-        if (sf == null || !sf.matches("\\d{1,20}")) return;
+    /** 打開預覽窗；成功（兩層視窗都加上去）回 true。 */
+    private boolean openPreview(String sf) {
+        if (sf == null || !sf.matches("\\d{1,20}")) return false;
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
         int saved = getSharedPreferences("cfg", MODE_PRIVATE).getInt("preview_w", 0);  // 上次拖曳調整後的寬度
         int w = saved >= (int) (dm.widthPixels * 0.22f) && saved <= (int) (dm.widthPixels * 0.85f)
@@ -443,9 +458,12 @@ public class RippleAccessibilityService extends AccessibilityService {
             if (!DirectHost.ready(OverlayService.vdId)) LiveInput.start(this, OverlayService.vdId);  // 直接顯示時觸控走主機的 Binder，不用另開  // 即時觸控注入（背景準備好前先走舊的放手後送出）
             applyTakeover();  // 預覽打開時，如果正在接手，外觀要對
             refreshGlows();
+            return true;
         } catch (Exception e) {
             Log.e(OverlayService.TAG, "preview addView", e);
+            LifeLog.add(this, "預覽窗加視窗失敗：" + e.getClass().getSimpleName());
             closePreview();
+            return false;
         }
     }
 
@@ -746,6 +764,11 @@ public class RippleAccessibilityService extends AccessibilityService {
             Log.e(OverlayService.TAG, "a11y addView", e);
             view = null;
         }
+        // 背景任務進行中、預覽窗之前因為服務沒連上而沒開：現在接上了，補開（點通知也叫得出來）
+        if (previewWanted && BgDisplay.active && !OverlayService.vdSf.isEmpty() && preview == null) {
+            LifeLog.add(this, "無障礙服務重新接上，補開預覽窗");
+            if (openPreview(OverlayService.vdSf)) previewWanted = false;
+        }
     }
 
     @Override
@@ -758,7 +781,7 @@ public class RippleAccessibilityService extends AccessibilityService {
     public void onDestroy() {
         closePreview();
         PowerKeyWatcher.stop();
-        instance = null;
+        if (instance == this) instance = null;   // 重新接上時，舊的服務可能比新的晚收到 onDestroy：不要把新的也清掉
         if (floatBtn != null) {
             try { getSystemService(WindowManager.class).removeView(floatBtn); } catch (Exception ignored) { }
             floatBtn = null;
