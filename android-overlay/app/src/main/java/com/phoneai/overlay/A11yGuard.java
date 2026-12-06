@@ -57,4 +57,47 @@ final class A11yGuard {
             }
         }, "a11y-guard").start();
     }
+
+    private static volatile long lastRebind;
+
+    /**
+     * 無障礙服務在啟用清單裡、卻沒有連上（或系統那頭已失效）：用 root 把我們的服務從清單拿掉再放回去，讓系統重新連線。
+     * 清單裡沒有就直接補上。保留別的服務；20 秒內只做一次；自動修復開關關著、沒有 root 就不做。在背景執行緒做。
+     */
+    static void rebind(Context c) {
+        if (!enabled(c)) return;
+        long now = System.currentTimeMillis();
+        if (now - lastRebind < 20000) return;
+        lastRebind = now;
+        final Context app = c.getApplicationContext();
+        new Thread(() -> {
+            if (!Root.isRoot()) return;
+            String cur = Settings.Secure.getString(app.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            String without = withoutUs(cur);
+            String with = without.isEmpty() ? COMPONENT : without + ":" + COMPONENT;
+            String off = without.isEmpty() ? "settings delete secure enabled_accessibility_services" : "settings put secure enabled_accessibility_services '" + without + "'";
+            try {
+                Process p = new ProcessBuilder(Root.su(), "-c",
+                        off + "; sleep 1; settings put secure enabled_accessibility_services '" + with + "'; settings put secure accessibility_enabled 1")
+                        .redirectErrorStream(true).start();
+                p.getInputStream().readAllBytes();
+                int rc = p.waitFor();
+                LifeLog.add(app, "無障礙服務重新連線 rc=" + rc + (listed(app) ? "，已在清單" : "，不在清單"));
+            } catch (Exception e) {
+                LifeLog.add(app, "無障礙服務重新連線失敗：" + e.getClass().getSimpleName());
+            }
+        }, "a11y-rebind").start();
+    }
+
+    /** 啟用清單去掉我們自己的服務（其他的照原順序保留）。 */
+    static String withoutUs(String cur) {
+        if (cur == null || "null".equals(cur)) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String part : cur.split(":")) {
+            if (part.isEmpty() || part.equals(COMPONENT) || part.equals("com.phoneai.overlay/.RippleAccessibilityService")) continue;   // 系統也可能存成簡寫
+            if (sb.length() > 0) sb.append(':');
+            sb.append(part);
+        }
+        return sb.toString();
+    }
 }

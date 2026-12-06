@@ -228,8 +228,7 @@ final class AgentLoop {
         if (bg && !BgDisplay.start(c, preOpen)) return L.t("背景螢幕建立失敗：這支手機或 root 管理器可能不支援。請到設定關掉背景模式再試。");
         if (bg) { final int vd = BgDisplay.id; MAIN.post(() -> RippleAccessibilityService.viewFor(vd)); }   // 先把背景螢幕上的漣漪畫布建好：第一下點擊就看得到，不用等到點的時候才臨時建
         if (bg && c.getSharedPreferences("cfg", Context.MODE_PRIVATE).getBoolean("bg_preview_auto", true)) {   // 背景任務一開始就顯示預覽小視窗（以前要點 Now Bar 才出現，使用者找不到）
-            final String sfNow = OverlayService.vdSf;
-            MAIN.postDelayed(() -> { try { RippleAccessibilityService.showPreview(sfNow); } catch (Throwable ignored) { } }, 800);
+            MAIN.postDelayed(() -> { try { if (BgDisplay.active) RippleAccessibilityService.showPreview(OverlayService.vdSf); } catch (Throwable ignored) { } }, 800);   // 當下的編號：這 0.8 秒內截圖編號可能已經換過（refreshSf）
         }
         try {
             return runInner(c, task, ui, preOpen, macroTask);

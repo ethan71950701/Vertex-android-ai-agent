@@ -5,6 +5,8 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+- 修正背景自動操作有時小窗（預覽窗）沒出來、點通知也叫不出來：無障礙服務沒連上時會用 root 重新接上並自動補開小窗；也修了上一個任務的背景螢幕收尾時可能把新任務的背景螢幕一起收掉｜Fixed the small preview window sometimes not appearing during background tasks, even when tapping the notification: if the accessibility service is not connected, root now reconnects it and the window opens by itself; also fixed the previous task's cleanup possibly closing the next task's background screen
+
 ## 1.0.1918
 
 - 一次分享好幾個檔案時，只找一次對方，後面的檔案直接傳（以前每個檔案都重新找）｜Sharing several files now finds the other device once instead of for every file

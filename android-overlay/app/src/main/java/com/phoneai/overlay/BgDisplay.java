@@ -154,9 +154,14 @@ final class BgDisplay {
         LINGER.postDelayed(() -> {
             if (lingerUntil == 0) return;
             if (android.os.SystemClock.uptimeMillis() >= lingerUntil) {
-                new Thread(BgDisplay::stop, "bg-linger-stop").start();   // 收掉要等程序結束，不要卡主執行緒
+                new Thread(BgDisplay::stopIfExpired, "bg-linger-stop").start();   // 收掉要等程序結束，不要卡主執行緒
             } else scheduleLinger();
         }, wait);
+    }
+
+    /** 保留時間到了才收：這條執行緒開始前，新任務可能已經收掉舊的、建好自己的背景螢幕（lingerUntil 歸零），那就不能把新的收掉。 */
+    private static synchronized void stopIfExpired() {
+        if (lingerUntil != 0 && android.os.SystemClock.uptimeMillis() >= lingerUntil) stop();
     }
 
     /** 你碰了預覽窗（或在上面操作）：保留中就重新計時。 */
