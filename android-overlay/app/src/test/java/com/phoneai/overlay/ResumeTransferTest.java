@@ -149,9 +149,9 @@ public class ResumeTransferTest {
         try (FileOutputStream o = new FileOutputStream(part)) { o.write(d, 0, 10_000); }
         // 直接用錯的斷點要求續傳：伺服器要拒絕（409），不能把檔案拼壞
         try {
-            java.lang.reflect.Method m = TransferClient.class.getDeclaredMethod("putOnce", TransferClient.Source.class, long.class, String.class, String.class, long.class, TransferClient.Progress.class);
+            java.lang.reflect.Method m = TransferClient.class.getDeclaredMethod("putOnce", TransferClient.Source.class, long.class, String.class, String.class, String.class, long.class, TransferClient.Progress.class);
             m.setAccessible(true);
-            m.invoke(client, (TransferClient.Source) () -> new ByteArrayInputStream(d), (long) d.length, "x.bin", fp, 25_000L, null);
+            m.invoke(client, (TransferClient.Source) () -> new ByteArrayInputStream(d), (long) d.length, "x.bin", "", fp, 25_000L, null);
             throw new AssertionError("should have been refused");
         } catch (java.lang.reflect.InvocationTargetException e) {
             assertTrue(String.valueOf(e.getCause()), String.valueOf(e.getCause().getMessage()).contains("409"));
