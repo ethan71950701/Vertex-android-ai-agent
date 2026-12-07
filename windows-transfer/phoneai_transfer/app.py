@@ -44,6 +44,7 @@ class RemoteBrowser:
         top = ttk.Frame(self.win)
         top.pack(fill="x", padx=12, pady=8)
         ttk.Button(top, text="上一層", command=lambda: self.load(parent_of(self.path))).pack(side="left")
+        ttk.Button(top, text="接收整個資料夾", command=self._fetch_folder).pack(side="right")
         self.where = ttk.Label(top, text="")
         self.where.pack(side="left", padx=8)
         self.lb = tk.Listbox(self.win)
@@ -95,6 +96,21 @@ class RemoteBrowser:
         elif messagebox.askyesno("接收", f"接收「{p.rsplit('/', 1)[-1]}」到電腦的下載\\PhoneAI？", parent=self.win):
             self.win.destroy()
             self.app._run(lambda: self.app.svc.fetch_file(self.peer["id"], p, self.app.svc.store.inbox()))
+
+
+    def _fetch_folder(self):
+        """選到資料夾就接收選到的那個；沒選就接收目前所在的資料夾（含子資料夾）。"""
+        sel = self.lb.curselection()
+        target = self.path
+        if sel and sel[0] < len(self.rows) and self.rows[sel[0]][0] == "D":
+            target = self.rows[sel[0]][2]
+        if not target or target.rstrip("/").endswith(":") or target == "/":
+            messagebox.showinfo("接收資料夾", "先點進要接收的資料夾，或在清單裡選一個資料夾。", parent=self.win)
+            return
+        name = target.rstrip("/").rsplit("/", 1)[-1]
+        if messagebox.askyesno("接收資料夾", f"接收整個資料夾「{name}」（含子資料夾）到電腦的下載\\PhoneAI？", parent=self.win):
+            self.win.destroy()
+            self.app._run(lambda: self.app.svc.fetch_folder(self.peer["id"], target, self.app.svc.store.inbox()))
 
 
 def parent_of(p):
@@ -212,6 +228,7 @@ class App:
         btns = ttk.Frame(dev_tab)
         btns.pack(fill="x")
         ttk.Button(btns, text="傳送過去", style=self.accent, command=self._send).pack(side="left", expand=True, fill="x")
+        ttk.Button(btns, text="傳資料夾", command=self._send_folder).pack(side="left", expand=True, fill="x", padx=(8, 0))
         ttk.Button(btns, text="接收", command=self._fetch).pack(side="left", expand=True, fill="x", padx=(8, 0))
         hint = "雙擊裝置名字可以移除"
         if HAS_DND:
@@ -275,7 +292,7 @@ class App:
 
     # ---- 拖曳檔案進來：選裝置後傳出去 ----
     def _on_drop(self, event):
-        paths = [p for p in self.root.tk.splitlist(event.data) if os.path.isfile(p)]
+        paths = [p for p in self.root.tk.splitlist(event.data) if os.path.isfile(p) or os.path.isdir(p)]   # 拖進資料夾就整個傳
         if not paths:
             return event.action
         peers = self.svc.store.peers()
@@ -283,7 +300,7 @@ class App:
             messagebox.showinfo("傳檔案", "還沒有配對過的裝置。", parent=self.root)
             return event.action
         win = tk.Toplevel(self.root)
-        win.title(f"傳給哪一台（{len(paths)} 個檔案）")
+        win.title(f"傳給哪一台（{len(paths)} 個項目）")
         win.geometry("360x260")
         lb = tk.Listbox(win)
         lb.pack(fill="both", expand=True, padx=12, pady=12)
@@ -297,7 +314,7 @@ class App:
                 return
             peer = peers[sel[0]]
             win.destroy()
-            self._run(lambda: [self.svc.send_file(peer["id"], p) for p in paths])
+            self._run(lambda: [self.svc.send_folder(peer["id"], p) if os.path.isdir(p) else self.svc.send_file(peer["id"], p) for p in paths])
 
         ttk.Button(win, text="傳送", command=send).pack(pady=8)
         return event.action
@@ -344,16 +361,18 @@ class App:
         if not sel or sel[0] >= len(self.result_rows):
             return
         t, size, path = self.result_rows[sel[0]]
-        if t != "F":
+        if t not in ("F", "D"):
             return
         if self.result_source is None:
             peer = self._selected()
             if not peer:
                 return
-            self._run(lambda: self.svc.send_file(peer["id"], path))
+            send = self.svc.send_folder if t == "D" else self.svc.send_file   # 資料夾：整個傳（含子資料夾）
+            self._run(lambda: send(peer["id"], path))
         else:
             peer = self.result_source
-            self._run(lambda: self.svc.fetch_file(peer["id"], path, self.svc.store.inbox()))
+            get = self.svc.fetch_folder if t == "D" else self.svc.fetch_file
+            self._run(lambda: get(peer["id"], path, self.svc.store.inbox()))
 
     def _set_enabled(self, on):
         self.svc.store.set_enabled(on)
@@ -507,6 +526,14 @@ class App:
         path = filedialog.askopenfilename(parent=self.root, title="選擇要傳過去的檔案")
         if path:
             self._run(lambda: self.svc.send_file(p["id"], path))
+
+    def _send_folder(self):
+        p = self._selected()
+        if not p:
+            return
+        path = filedialog.askdirectory(parent=self.root, title="選擇要傳過去的資料夾（含子資料夾）")
+        if path:
+            self._run(lambda: self.svc.send_folder(p["id"], path))
 
     def _fetch(self):
         p = self._selected()

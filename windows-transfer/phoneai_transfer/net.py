@@ -135,6 +135,23 @@ class Client:
     def list(self, path):
         return self._get_text("/v1/list?path=" + _enc(path))
 
+    def list_page(self, path, off, n):
+        """分頁列目錄：第 off 項起 n 項，最後多一行「#\t總數」；舊版對方不認得 off／n，會一次回完整份（沒有那一行）。"""
+        return self._get_text("/v1/list?path=" + _enc(path) + f"&off={off}&n={n}")
+
+    def mkdir(self, d, fresh=False):
+        """在對方的收件匣建資料夾（傳整個資料夾用），回傳對方實際建好的相對路徑。fresh＝頂層：同名已存在就改用「名稱 (1)」。"""
+        try:
+            r = self._get_text("/v1/mkdir?dir=" + _enc(d) + ("&fresh=1" if fresh else ""))
+        except HttpError as e:
+            if str(e).startswith("404"):
+                raise HttpError(OLD_PEER_FOLDER) from e
+            raise
+        parts = r.strip().split("\t", 1)
+        if len(parts) < 2 or parts[0] != "ok" or not parts[1]:
+            raise HttpError("對方沒有建好資料夾：" + r.strip())
+        return parts[1]
+
     def find(self, name):
         return self._get_text("/v1/find?name=" + _enc(name))
 
@@ -170,10 +187,10 @@ class Client:
         finally:
             s.close()
 
-    def put(self, src, progress=None):
-        """把本機檔案送到對方的收件匣；回傳對方存成的檔名。"""
+    def put(self, src, progress=None, folder=""):
+        """把本機檔案送到對方的收件匣；回傳對方存成的檔名。folder＝收件匣裡的子資料夾（傳整個資料夾用，要先用 mkdir 建好）。"""
         size = os.path.getsize(src)
-        target = f"/v1/put?name={_enc(os.path.basename(src))}&size={size}"
+        target = f"/v1/put?name={_enc(os.path.basename(src))}&size={size}" + (f"&dir={_enc(folder)}" if folder else "")
         s = self._open()
         try:
             nonce, head = self._head("PUT", target)
@@ -373,9 +390,15 @@ class Server:
                 self._send_file(conn, key, nonce, peer_id, p)
             finally:
                 self.host.transfer_ended()
+        elif path == "/v1/mkdir":   # 傳整個資料夾：先建好資料夾（含空資料夾），檔案再用 /v1/put 帶 dir 放進去
+            made = self._mkdir(params.get("dir"), params.get("fresh") == "1")
+            if made is None:
+                self._reply(conn, 400, "bad dir")
+            else:
+                self._send_text(conn, key, nonce, "ok\t" + made)
         elif path == "/v1/put":
             try:
-                self._receive(conn, f, key, nonce, peer_id, params.get("name", ""), params.get("size", "0"))
+                self._receive(conn, f, key, nonce, peer_id, params.get("name", ""), params.get("size", "0"), params.get("dir", ""))
             finally:
                 self.host.transfer_ended()
         else:
@@ -415,15 +438,50 @@ class Server:
         w.flush()
         self.host.event(peer_id, "get", path, done)
 
-    def _receive(self, conn, f, key, nonce, peer_id, name, size):
-        base = os.path.basename(name.replace("\\", "/"))
-        if base in ("", ".", ".."):
+    def _mkdir(self, d, fresh):
+        """在收件匣建資料夾，回傳建好的相對路徑（/ 分隔，名稱已換成 Windows 能用的）；不合法回 None。
+        fresh＝頂層（只能一段）：同名已存在就改名「名稱 (1)」，不混進舊的同名資料夾。不是 fresh 的要在已經存在的頂層底下。"""
+        if d is None:
+            return None
+        inbox = self.host.inbox()
+        os.makedirs(inbox, exist_ok=True)
+        if fresh:
+            c = clean_segment(d)
+            if c is None or c.startswith(".") or "/" in d:
+                return None
+            with _MKDIR_LOCK:
+                dest = _unique_dir(inbox, c)
+                try:
+                    os.mkdir(dest)
+                except OSError:
+                    return None
+            return os.path.basename(dest)
+        r = inbox_subdir(inbox, d)
+        if r is None or r[1] == "":
+            return None
+        p, rel = r
+        if not os.path.isdir(os.path.join(inbox, rel.split("/")[0])):
+            return None
+        try:
+            os.makedirs(p, exist_ok=True)
+        except OSError:
+            return None
+        return rel if inbox_subdir(inbox, rel) is not None else None   # 建完再確認一次（中間不能是指到外面的連結）
+
+    def _receive(self, conn, f, key, nonce, peer_id, name, size, folder=""):
+        base = clean_segment(os.path.basename(name.replace("\\", "/")))
+        if base is None:
             self._reply(conn, 400, "bad name")
             return
         inbox = self.host.inbox()
         os.makedirs(inbox, exist_ok=True)
-        dest = _unique(inbox, base)
-        tmp = os.path.join(inbox, "." + os.path.basename(dest) + ".part")
+        r = inbox_subdir(inbox, folder or "")
+        if r is None or not os.path.isdir(r[0]):
+            self._reply(conn, 400, "bad dir")
+            return
+        dest_dir, rel_dir = r
+        dest = _unique(dest_dir, base)
+        tmp = os.path.join(dest_dir, "." + os.path.basename(dest) + ".part")
         try:
             expect = int(size or 0)
         except ValueError:
@@ -447,7 +505,8 @@ class Server:
                 pass
             raise
         self.host.event(peer_id, "put", dest, total)
-        self._send_text(conn, key, nonce, f"saved\t{os.path.basename(dest)}\t{total}")
+        saved = (rel_dir + "/" if rel_dir else "") + os.path.basename(dest)
+        self._send_text(conn, key, nonce, f"saved\t{saved}\t{total}")
 
     def _reply(self, conn, code, msg):
         b = msg.encode("utf-8")
@@ -536,6 +595,58 @@ def _is_tailnet_str(ip):
         return ipaddress.ip_address(ip) in TAILNET
     except ValueError:
         return False
+
+
+OLD_PEER_FOLDER = "對方的 App 版本太舊，不支援收整個資料夾，請先更新對方的 App"
+MAX_DIR_DEPTH = 32
+_MKDIR_LOCK = threading.Lock()
+_BAD_CHARS = set('<>:"|?*')
+_RESERVED = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
+
+
+def clean_segment(s):
+    """一段名稱換成 Windows 能用的：控制字元與 <>:"|?* 換成 _、去掉結尾的空白與句點、保留字（CON、NUL…）前面加 _。
+    空的、.、..、有斜線的回 None（防止 ../ 跳出去）。"""
+    if s is None or "/" in s or "\\" in s:
+        return None
+    s = "".join("_" if (ord(ch) < 32 or ord(ch) == 127 or ch in _BAD_CHARS) else ch for ch in s).rstrip(" .")
+    if s in ("", ".", ".."):
+        return None
+    if s.split(".")[0].upper() in _RESERVED:
+        s = "_" + s
+    return s[:255]
+
+
+def inbox_subdir(inbox, rel):
+    """收件匣底下的子資料夾 rel（「A/B」）：回傳 (實際路徑, 清理過的相對路徑)；空字串是收件匣本身。
+    有不合法的段、太深，或真實路徑跑出收件匣（例如經過連結）回 None。"""
+    if not rel:
+        return inbox, ""
+    if len(rel) > 4096:
+        return None
+    segs = rel.split("/")
+    if len(segs) > MAX_DIR_DEPTH + 1:
+        return None
+    clean = []
+    for seg in segs:
+        c = clean_segment(seg)
+        if c is None:
+            return None
+        clean.append(c)
+    p = os.path.join(inbox, *clean)
+    root = os.path.realpath(inbox)
+    if not os.path.realpath(p).startswith(root + os.sep):
+        return None
+    return p, "/".join(clean)
+
+
+def _unique_dir(folder, name):
+    dest = os.path.join(folder, name)
+    i = 1
+    while os.path.exists(dest):
+        dest = os.path.join(folder, f"{name} ({i})")
+        i += 1
+    return dest
 
 
 def _unique(folder, name):

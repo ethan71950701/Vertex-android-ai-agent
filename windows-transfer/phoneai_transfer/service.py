@@ -4,7 +4,7 @@ import queue
 import threading
 import time
 
-from . import net
+from . import folder, net
 from .store import Store
 
 
@@ -234,6 +234,36 @@ class Service:
         self.store.log(f"取回 {os.path.basename(dest)}（{_size(n)}）")
         self.events.put(("notice", f"已存到 {dest}"))
         return dest
+
+    def send_folder(self, peer_id, path):
+        """整個資料夾（含子資料夾、空資料夾）傳到對方的收件匣，保留目錄結構。"""
+        self._stop.clear()
+        c = self.client_for(peer_id)
+        plan = folder.scan_local(path)
+        who = self._name(peer_id)
+        try:
+            top, files, size = folder.send(c, plan, lambda name, i, n, d, t: self._tick(f"正在傳資料夾給 {who}（{i}/{n}）", name, d, t))
+        finally:
+            self.events.put(("progress_end", None))
+        self.store.log(f"傳資料夾給 {who}：{top}（{files} 個檔案，{_size(size)}）")
+        self.events.put(("notice", f"已把資料夾傳到 {who}：{top}（{files} 個檔案）"))
+        return top
+
+    def fetch_folder(self, peer_id, remote_dir, dest_dir):
+        """從對方取回整個資料夾到 dest_dir 底下（頂層名稱不重複），保留目錄結構。"""
+        self._stop.clear()
+        c = self.client_for(peer_id)
+        plan = folder.scan_remote(c, remote_dir)
+        if not plan.items:
+            raise IOError("這個資料夾是空的，或找不到：" + remote_dir)
+        who = self._name(peer_id)
+        try:
+            top, files, size = folder.fetch(c, plan, dest_dir, lambda name, i, n, d, t: self._tick(f"正在從 {who} 取回資料夾（{i}/{n}）", name, d, t))
+        finally:
+            self.events.put(("progress_end", None))
+        self.store.log(f"取回資料夾 {os.path.basename(top)}（{files} 個檔案，{_size(size)}）")
+        self.events.put(("notice", f"已存到 {top}"))
+        return top
 
 
 class Stopped(IOError):

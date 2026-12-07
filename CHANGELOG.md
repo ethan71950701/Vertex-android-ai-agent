@@ -5,6 +5,7 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+- 互傳可以傳整個資料夾（含子資料夾與空資料夾，保留目錄結構）：互傳頁每台裝置多了「傳資料夾」，瀏覽對方時長按資料夾或按「接收整個資料夾」，搜尋結果點資料夾也行；同名資料夾會另存成「名稱 (1)」；跟助理說「把 Download/旅行 整個傳到電腦」也可以。電腦版也一起支援（「傳資料夾」按鈕、拖曳資料夾、瀏覽時接收整個資料夾）。對方要更新到這一版才能收資料夾｜File transfer can now send whole folders (with subfolders and empty folders, keeping the structure): each device on the transfer page has "Send folder"; when browsing another device, long-press a folder or tap "Receive whole folder"; tapping a folder in search results also works. A folder with the same name is saved as "Name (1)". You can also ask the assistant to send a whole folder. The Windows app supports it too ("Send folder" button, drag a folder in, receive a whole folder while browsing). The receiving side must be updated to this version to receive folders
 ## 1.0.1920
 
 - 修正背景自動操作有時小窗（預覽窗）沒出來、點通知也叫不出來：無障礙服務沒連上時會用 root 重新接上並自動補開小窗；也修了上一個任務的背景螢幕收尾時可能把新任務的背景螢幕一起收掉｜Fixed the small preview window sometimes not appearing during background tasks, even when tapping the notification: if the accessibility service is not connected, root now reconnects it and the window opens by itself; also fixed the previous task's cleanup possibly closing the next task's background screen

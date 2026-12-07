@@ -15,6 +15,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -168,7 +169,8 @@ public class TransferActivity extends Activity {
                     Ui.rememberTap(v);
                     startActivity(new Intent(this, BrowseActivity.class).putExtra("peer_id", p.id));
                 });
-                Ui.buttons(this, card, send, browse);
+                com.google.android.material.button.MaterialButton folder = Ui.tonal(this, L.t("傳資料夾"), v -> pickFolderFor(p));
+                Ui.buttons(this, card, send, folder, browse);
             }
             box.addView(Ui.body(this, L.t("點裝置名字可以移除")));
         }
@@ -239,9 +241,56 @@ public class TransferActivity extends Activity {
         startActivityForResult(Intent.createChooser(it, L.t("選擇要傳過去的檔案")), REQ_PICK);
     }
 
+    private static final int REQ_PICK_DIR = 4102;
+
+    private void pickFolderFor(TransferStore.Peer p) {
+        pickFor = p;
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_PICK_DIR);
+        } catch (android.content.ActivityNotFoundException e) {
+            Toast.makeText(this, L.t("這支手機沒有可以選資料夾的畫面"), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** 選資料夾畫面回的網址（content://…/tree/primary:DCIM/Camera）換成手機上的實際路徑；不是內部儲存空間（例如記憶卡）回 null。 */
+    static File treeToFile(android.net.Uri tree) {
+        try {
+            String id = android.provider.DocumentsContract.getTreeDocumentId(tree);
+            if (id == null || !id.startsWith("primary:")) return null;
+            String rel = id.substring("primary:".length());
+            return rel.isEmpty() ? null : new File(android.os.Environment.getExternalStorageDirectory(), rel);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void onFolderPicked(Intent data) {
+        final TransferStore.Peer p = pickFor;
+        pickFor = null;
+        if (p == null || data == null || data.getData() == null) return;
+        final File dir = treeToFile(data.getData());
+        if (dir == null || !dir.isDirectory()) {
+            Toast.makeText(this, L.t("只能選手機內部儲存空間裡的資料夾"), Toast.LENGTH_LONG).show();
+            return;
+        }
+        Toast.makeText(this, L.t("準備傳送資料夾…（進度看通知列）"), Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                String r = FileTools.sendFolder(this, p, dir);
+                ui.post(() -> { Toast.makeText(this, r, Toast.LENGTH_LONG).show(); render(); });
+            } catch (Exception e) {
+                ui.post(() -> Toast.makeText(this, L.t("傳資料夾失敗：") + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_DIR) {
+            if (resultCode == RESULT_OK) onFolderPicked(data); else pickFor = null;
+            return;
+        }
         if (requestCode != REQ_PICK || resultCode != RESULT_OK || data == null || data.getData() == null || pickFor == null) return;
         final TransferStore.Peer p = pickFor;
         final android.net.Uri uri = data.getData();

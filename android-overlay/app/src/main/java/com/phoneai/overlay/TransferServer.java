@@ -338,8 +338,14 @@ final class TransferServer {
                 case "/v1/fcmsetup":
                     receiveFcmSetup(in, out, au, params.get("size"));
                     break;
+                case "/v1/mkdir": {   // 傳整個資料夾：先在收件匣建好資料夾（含空資料夾），檔案再用 /v1/put 帶 dir 放進去
+                    String made = makeInboxDir(params.get("dir"), "1".equals(params.get("fresh")));
+                    if (made == null) { reply(out, 400, "bad dir"); return; }
+                    sendText(out, au, "ok\t" + made);
+                    break;
+                }
                 case "/v1/put":
-                    try { receive(in, out, au, params.get("name"), params.get("size"), params.get("fp"), params.get("offset")); } finally { host.transferEnded(); }
+                    try { receive(in, out, au, params.get("name"), params.get("size"), params.get("fp"), params.get("offset"), params.get("dir")); } finally { host.transferEnded(); }
                     break;
                 default:
                     reply(out, 404, "unknown");
@@ -471,7 +477,32 @@ final class TransferServer {
         sendText(out, au, ok ? "accepted" : "declined");
     }
 
-    private void receive(InputStream in, OutputStream out, Auth au, String name, String size, String fpParam, String offsetParam) throws IOException {
+    /**
+     * 在收件匣建資料夾，回傳建好的相對路徑（用 / 分隔）；不合法回 null。fresh＝頂層資料夾（只能一段）：同名已存在就改名「名稱 (1)」，
+     * 不會把新傳來的東西混進舊的同名資料夾。不是 fresh 的要在已經存在的資料夾底下（也就是先建過頂層），不能憑空在收件匣亂建。
+     */
+    private String makeInboxDir(String dir, boolean fresh) {
+        File inbox = host.inbox();
+        if (!inbox.isDirectory() && !inbox.mkdirs()) return null;
+        if (!insideRoot(host.root(), inbox)) return null;   // 收件匣本身是指到共享根目錄外面的符號連結：不寫
+        if (dir == null) return null;
+        if (fresh) {
+            if (!FolderTransfer.safeName(dir) || dir.startsWith(".")) return null;
+            synchronized (RENAME_LOCK) {
+                File d = FolderTransfer.uniqueDir(inbox, dir);
+                if (!FolderTransfer.inside(inbox, d) || !d.mkdir()) return null;
+                return d.getName();
+            }
+        }
+        File d = FolderTransfer.inboxSubdir(inbox, dir);
+        if (d == null || d.equals(inbox)) return null;
+        File top = new File(inbox, dir.split("/", 2)[0]);
+        if (!top.isDirectory()) return null;
+        if (!d.isDirectory() && !d.mkdirs()) return null;
+        return FolderTransfer.inside(inbox, d) ? dir : null;   // 建完再確認一次（中間的資料夾不能是指到外面的符號連結）
+    }
+
+    private void receive(InputStream in, OutputStream out, Auth au, String name, String size, String fpParam, String offsetParam, String dirParam) throws IOException {
         long expect;
         try { expect = Long.parseLong(size == null ? "" : size.trim()); } catch (Exception e) { expect = -1; }
         if (expect < 0) { reply(out, 411, "size required"); return; }   // 沒給大小或不是數字：不收（以前沒給大小就跳過空間檢查）
@@ -481,6 +512,9 @@ final class TransferServer {
         if (!inbox.isDirectory() && !inbox.mkdirs()) { reply(out, 500, "no inbox"); return; }
         if (expect > MAX_UPLOAD_BYTES) { reply(out, 413, "too large"); return; }
         if (!insideRoot(host.root(), inbox)) { reply(out, 500, "inbox outside root"); return; }   // 收件匣本身是指到共享根目錄外面的符號連結：不寫
+        final String sub = dirParam == null ? "" : dirParam;   // 傳整個資料夾：放進收件匣裡的這個子資料夾（要先用 /v1/mkdir 建好）
+        final File destDir = FolderTransfer.inboxSubdir(inbox, sub);
+        if (destDir == null || !destDir.isDirectory()) { reply(out, 400, "bad dir"); return; }
         Resume.purgeOldParts(inbox, System.currentTimeMillis());   // 順便清掉三天前沒人接著傳的半成品
 
         // 續傳：對方帶了指紋就把半成品留在固定名稱的暫存檔，下次從斷點接著收；沒帶（舊版）就維持原本的隨機暫存檔、失敗就刪
@@ -540,14 +574,14 @@ final class TransferServer {
             File dest;
             String finalSha;
             synchronized (RENAME_LOCK) {   // 取不重複的檔名與改名要一起做，兩個同名上傳才不會搶到同一個名字
-                dest = unique(inbox, base);
+                dest = unique(destDir, base);
                 if (!tmp.renameTo(dest)) { keepPart = false; reply(out, 500, "rename failed"); return; }
                 tmp = null;   // 已經改名成正式檔案，不要在 finally 刪掉
                 finalSha = Checksum.hex(md.digest());
-                if (resumable) COMPLETED.put(au.peer + "|" + fpParam, new Done(dest.getName(), total, finalSha, System.currentTimeMillis()));
+                if (resumable) COMPLETED.put(au.peer + "|" + fpParam, new Done(savedName(sub, dest), total, finalSha, System.currentTimeMillis()));
             }
             host.event(au.peer, "put", rel(dest), total - offset);
-            sendText(out, au, "saved\t" + dest.getName() + "\t" + total + "\t" + finalSha);
+            sendText(out, au, "saved\t" + savedName(sub, dest) + "\t" + total + "\t" + finalSha);
         } catch (Aborted a) {   // 這一端的使用者按了停止／暫停：明確回覆（對方才不會當成斷線一直重試）；停止就把半成品刪掉
             keepPart = a.keepPartial;
             if (!a.keepPartial && resumable) { pruneStopped(STOPPED, System.currentTimeMillis()); STOPPED.put(au.peer + "|" + fpParam, System.currentTimeMillis()); }
@@ -561,6 +595,9 @@ final class TransferServer {
             if (activeKey != null) ACTIVE_PARTS.remove(activeKey);
         }
     }
+
+    /** 回給對方的「存成的名稱」：收件匣本身就是檔名，子資料夾裡是「資料夾/檔名」（/v1/done、/v1/undo 用它找回檔案）。 */
+    private static String savedName(String sub, File dest) { return sub.isEmpty() ? dest.getName() : sub + "/" + dest.getName(); }
 
     /** 進行中的上傳「已答應」的空間總量；判斷剩餘空間夠不夠時要先扣掉它。純邏輯，可單元測試。 */
     static final class SpaceReserver {
