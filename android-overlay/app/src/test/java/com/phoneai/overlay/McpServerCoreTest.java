@@ -1,0 +1,102 @@
+package com.phoneai.overlay;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+
+public class McpServerCoreTest {
+    private final List<String> calls = new ArrayList<>();
+
+    private final McpServerCore.Tools fake = (peer, name, args) -> {
+        calls.add(peer + ":" + name + ":" + args);
+        if ("screenshot".equals(name)) return McpServerCore.Result.image("shot", "AAAA");
+        if ("open_app".equals(name)) throw new IllegalStateException("boom");
+        return McpServerCore.Result.ok("did " + name);
+    };
+
+    private JSONObject call(String body) throws Exception {
+        return new JSONObject(McpServerCore.handle(body, "pc1", fake));
+    }
+
+    private static String toolsCall(int id, String name, String args) {
+        return "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":\"tools/call\",\"params\":{\"name\":\"" + name + "\",\"arguments\":" + args + "}}";
+    }
+
+    @Test public void initializeEchoesKnownVersionAndFallsBack() throws Exception {
+        JSONObject r = call("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\"}}").getJSONObject("result");
+        assertEquals("2025-03-26", r.getString("protocolVersion"));
+        assertTrue(r.getJSONObject("capabilities").has("tools"));
+        r = call("{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"1999-01-01\"}}").getJSONObject("result");
+        assertEquals(McpServerCore.PROTOCOLS[0], r.getString("protocolVersion"));
+    }
+
+    @Test public void notificationsGetNoReply() {
+        assertEquals("", McpServerCore.handle("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", "pc1", fake));
+    }
+
+    @Test public void listsAllToolsWithSchemas() throws Exception {
+        JSONArray tools = call("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}").getJSONObject("result").getJSONArray("tools");
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < tools.length(); i++) {
+            JSONObject t = tools.getJSONObject(i);
+            names.add(t.getString("name"));
+            assertEquals("object", t.getJSONObject("inputSchema").getString("type"));
+        }
+        for (String n : new String[]{"screen_read", "screenshot", "tap", "long_press", "swipe", "type_text", "press_key", "open_app", "list_apps", "run_task"})
+            assertTrue(n, names.contains(n));
+    }
+
+    @Test public void callPassesPeerAndReturnsContent() throws Exception {
+        JSONObject r = call(toolsCall(3, "tap", "{\"x\":500,\"y\":120}")).getJSONObject("result");
+        assertFalse(r.getBoolean("isError"));
+        assertEquals("did tap", r.getJSONArray("content").getJSONObject(0).getString("text"));
+        assertTrue(calls.get(0).startsWith("pc1:tap:"));
+    }
+
+    @Test public void screenshotIsImageContent() throws Exception {
+        JSONArray c = call(toolsCall(4, "screenshot", "{}")).getJSONObject("result").getJSONArray("content");
+        assertEquals("image", c.getJSONObject(1).getString("type"));
+        assertEquals("image/jpeg", c.getJSONObject(1).getString("mimeType"));
+        assertEquals("AAAA", c.getJSONObject(1).getString("data"));
+    }
+
+    @Test public void badArgumentsNeverReachThePhone() throws Exception {
+        for (String args : new String[]{"{\"x\":1001,\"y\":5}", "{\"x\":-1,\"y\":5}", "{\"x\":\"5\",\"y\":5}", "{\"y\":5}"}) {
+            JSONObject r = call(toolsCall(5, "tap", args)).getJSONObject("result");
+            assertTrue(args, r.getBoolean("isError"));
+        }
+        assertTrue(call(toolsCall(6, "press_key", "{\"key\":\"power\"}")).getJSONObject("result").getBoolean("isError"));
+        assertTrue(call(toolsCall(7, "type_text", "{\"text\":\"\"}")).getJSONObject("result").getBoolean("isError"));
+        assertTrue(call(toolsCall(8, "run_task", "{\"task\":\"  \"}")).getJSONObject("result").getBoolean("isError"));
+        assertTrue(calls.isEmpty());
+    }
+
+    @Test public void unknownToolAndMethodAreProtocolErrors() throws Exception {
+        assertEquals(-32602, call(toolsCall(9, "shell", "{}")).getJSONObject("error").getInt("code"));
+        assertEquals(-32601, call("{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"resources/list\"}").getJSONObject("error").getInt("code"));
+        JSONObject e = call("not json");
+        assertEquals(-32700, e.getJSONObject("error").getInt("code"));
+        assertTrue(e.isNull("id"));
+        assertTrue(calls.isEmpty());
+    }
+
+    @Test public void toolExceptionBecomesErrorResult() throws Exception {
+        JSONObject r = call(toolsCall(11, "open_app", "{\"name\":\"LINE\"}")).getJSONObject("result");
+        assertTrue(r.getBoolean("isError"));
+        assertTrue(r.getJSONArray("content").getJSONObject(0).getString("text").contains("boom"));
+    }
+
+    @Test public void checkArgsAcceptsValid() {
+        assertNull(McpServerCore.checkArgs("swipe", new JSONObject().put("x1", 0).put("y1", 1000).put("x2", 500.5).put("y2", 0)));
+        assertNull(McpServerCore.checkArgs("press_key", new JSONObject().put("key", "enter")));
+        assertNull(McpServerCore.checkArgs("screen_read", new JSONObject()));
+    }
+}

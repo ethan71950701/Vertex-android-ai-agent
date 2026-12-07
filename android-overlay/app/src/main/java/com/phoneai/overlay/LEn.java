@@ -1964,5 +1964,21 @@ final class LEn {
         m.put("連線", "Connect");
         m.put("還沒連上", "Not connected yet");
         m.put("重新連線", "Reconnect");
+        m.put("讓已配對的電腦遠端操作這支手機（MCP）", "Let paired computers control this phone (MCP)");
+        m.put("電腦版互傳的 --mcp 讓 Claude Desktop 等 AI 工具讀畫面、截圖、點擊、輸入、開 App。只有配對過的電腦連得進來；會一起開啟互傳檔案並常駐通知。付款、傳送、刪除、銀行 App、登入頁一律先在手機上問你。預設關", "The PC transfer app's --mcp mode lets AI tools such as Claude Desktop read the screen, take screenshots, tap, type and open apps. Only paired computers can connect; this also turns on file transfer with a persistent notification. Payments, sending, deleting, banking apps and login pages always ask you on the phone first. Off by default");
+        m.put(" 個字", " characters");
+        m.put("「%s」想遠端讀取或操作這支手機。", "\"%s\" wants to read or control this phone remotely.");
+        m.put("「%s」想遠端開啟「%s」（金融／支付類，或你標記保護的 App）。要允許嗎？", "\"%s\" wants to open \"%s\" remotely (a finance/payment app, or one you marked as protected). Allow?");
+        m.put("「%s」正在遠端操作這支手機", "\"%s\" is controlling this phone remotely");
+        m.put("「%s」要遠端按 Enter，可能會送出輸入框裡的「%s」。要允許嗎？", "\"%s\" wants to press Enter remotely, which may send \"%s\" from the input box. Allow?");
+        m.put("「%s」要遠端點「%s」，看起來是敏感操作（付款、傳送、刪除…）。要允許嗎？", "\"%s\" wants to tap \"%s\" remotely, which looks sensitive (pay, send, delete…). Allow?");
+        m.put("「%s」遠端操作：%s", "\"%s\" remote action: %s");
+        m.put("停止遠端操作", "Stop remote control");
+        m.put("已開啟：讓電腦遠端操作這支手機", "Turned on: let computers control this phone");
+        m.put("已關閉：讓電腦遠端操作這支手機", "Turned off: let computers control this phone");
+        m.put("遠端操作", "Remote control");
+        m.put("（「%s」遠端叫的任務）", "(Task requested remotely by \"%s\") ");
+        m.put("互傳檔案與遠端操作已開啟", "File transfer and remote control are on");
+        m.put("已配對的電腦可以遠端操作這支手機；到「設定 → 執行任務時」可以關閉", "Paired computers can control this phone; turn it off in Settings → While a task runs");
     }
 }

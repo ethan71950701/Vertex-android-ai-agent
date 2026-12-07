@@ -308,6 +308,27 @@ class Client:
             s.close()
 
 
+    def mcp(self, message, timeout=15 * 60):
+        """把一則 MCP（JSON-RPC）訊息送到手機的 /v1/mcp，回傳手機的回應文字（通知回空字串）。
+        手機上的遠端操作沒開會丟 HttpError("403 ...")；run_task 可能要做好幾分鐘，所以讀回應的逾時拉長。"""
+        body = message.encode("utf-8") if isinstance(message, str) else message
+        s = self._open()
+        try:
+            nonce, head = self._head("POST", f"/v1/mcp?size={len(body)}")
+            s.sendall(head)
+            wf = s.makefile("wb")
+            sealed = crypto.SealedWriter(wf, crypto.enc_key(self.key, nonce))
+            sealed.write(body)
+            sealed.close()
+            wf.flush()
+            s.settimeout(timeout)
+            rf = s.makefile("rb")
+            h = self._status(rf)
+            return crypto.SealedReader(rf, self._resp_key(h, nonce)).read().decode("utf-8")
+        finally:
+            s.close()
+
+
 def parse_listing(text):
     """伺服器回的清單（每行 類型\t大小\t時間\t路徑）換成 (類型, 大小, 路徑) 的列表。"""
     out = []

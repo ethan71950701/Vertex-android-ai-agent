@@ -211,6 +211,23 @@ final class AgentLoop {
         }
     }
 
+    /** 有自動操作（或遠端的單一動作）正在進行。 */
+    static boolean busy() { return GATE.busy(); }
+
+    /**
+     * 給電腦端遠端操作（MCP，RemoteControl）用：執行一個低階動作（tap／longpress／swipe／type／back／home／enter／open），座標 0～1000。
+     * 跟自動操作共用同一道門：自動操作正在跑時回 null（不能兩邊同時搶畫面）。敏感確認由呼叫端先做。
+     */
+    static String executeRemote(Context c, JSONObject a) {
+        if (!GATE.tryEnter()) return null;
+        try {
+            BgDisplay.stopIfLingering();   // 上一個任務留著的背景螢幕先收掉：遠端操作的是主螢幕
+            return execute(a, screenSize(), c, new State());
+        } finally {
+            GATE.exit();
+        }
+    }
+
     private static volatile long runStartedAt, lastBeatAt;   // 這一次自動操作開始的時間、最近一次有動靜（每一步開始）的時間
     private static volatile int lastStep;
 
@@ -1685,7 +1702,7 @@ final class AgentLoop {
         } catch (Throwable t) { return ""; }
     }
 
-    private static String findPackage(Context c, String name) {
+    static String findPackage(Context c, String name) {
         String n = Router.norm(name);
         if (n.isEmpty()) return null;
         java.util.Map<String, String> apps = Router.apps(c);

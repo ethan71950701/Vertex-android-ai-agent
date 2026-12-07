@@ -3,6 +3,8 @@
 另外有兩個給 CI 冒煙測試用的參數（不開視窗）：
   --selftest <檔>          載入主要模組，成功就在 <檔> 寫入 ok
   --selftest-respawn <檔>  像「更新後重新啟動」那樣開一個新的自己（--selftest），然後馬上結束
+以及給 AI 工具用的：
+  --mcp [--device 名稱]    MCP 服務（stdio）：讓 Claude Desktop 等操作已配對的手機（見 phoneai_transfer/mcp_bridge.py）
 """
 import sys
 
@@ -10,7 +12,7 @@ import sys
 def _selftest(out):
     import multiprocessing, socket, ssl, select, tkinter  # noqa: E401,F401
     import certifi, cryptography  # noqa: F401
-    from phoneai_transfer import app  # noqa: F401
+    from phoneai_transfer import app, mcp_bridge  # noqa: F401
     with open(out, "w", encoding="utf-8") as f:
         f.write("ok")
 
@@ -26,6 +28,9 @@ if __name__ == "__main__":
         _selftest(sys.argv[2])
     elif len(sys.argv) == 3 and sys.argv[1] == "--selftest-respawn":
         _respawn(sys.argv[2])
+    elif len(sys.argv) >= 2 and sys.argv[1] == "--mcp":
+        from phoneai_transfer import mcp_bridge
+        mcp_bridge.main(sys.argv[2:])
     else:
         from phoneai_transfer.app import main
         main()

@@ -29,6 +29,8 @@ public class TransferActivity extends Activity {
     private LinearLayout box;
     private String shownPending = "";
     private boolean visible, lastRunning, lastActive;
+    /** 互傳頁正開著（遠端操作關掉時，用來判斷伺服器還要不要留著）。 */
+    static volatile boolean onScreen;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -64,6 +66,7 @@ public class TransferActivity extends Activity {
     protected void onResume() {
         super.onResume();
         visible = true;
+        onScreen = true;
         if (TransferStore.enabled(this) && !TransferService.running) TransferService.start(this);
         render();
         ui.postDelayed(tick, 1000);
@@ -72,6 +75,7 @@ public class TransferActivity extends Activity {
     @Override
     protected void onPause() {
         visible = false;
+        onScreen = false;
         TransferService.closePairing();
         if (!TransferNotify.active()) TransferService.stop(this);   // 離開互傳頁、沒有傳輸：服務就停止，不一直佔背景
         ui.removeCallbacks(tick);

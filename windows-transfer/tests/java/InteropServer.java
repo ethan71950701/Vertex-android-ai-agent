@@ -27,6 +27,10 @@ public class InteropServer {
             public void peerSeen(String peerId, String ip) { }
             public void progress(String peerId, boolean toPeer, String name, long done, long total) { }
             public void transferEnded() { }
+            public String mcp(String peerId, String body) {   // 假的遠端操作：回報收到什麼，截圖回一張假圖
+                return McpServerCore.handle(body, peerId, (p, name, args) -> "screenshot".equals(name)
+                        ? McpServerCore.Result.image("shot", "AAAA") : McpServerCore.Result.ok(p + " " + name + " " + args));
+            }
         });
         s.start(Integer.parseInt(a[0]));
         System.out.println("READY");

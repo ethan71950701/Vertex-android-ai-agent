@@ -3,6 +3,7 @@ package com.phoneai.overlay;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
@@ -46,7 +47,32 @@ public class TransferService extends Service {
     }
 
     static void stop(Context c) {
+        if (RemoteControl.enabled(c)) return;   // 開著「讓電腦遠端操作」：伺服器要一直在，電腦才連得進來
         c.stopService(new Intent(c, TransferService.class));
+    }
+
+    /** 遠端操作開關改了：更新常駐通知的文字；關掉時，沒人在用互傳就把伺服器停掉。 */
+    static void refreshNotice(Context c) {
+        if (!running) return;
+        if (!RemoteControl.enabled(c) && !TransferActivity.onScreen && !TransferNotify.active()) { stop(c); return; }
+        try { c.startForegroundService(new Intent(c, TransferService.class).setAction(ACTION_REFRESH)); } catch (Throwable ignored) { }
+    }
+
+    static final String ACTION_REFRESH = "com.phoneai.overlay.TRANSFER_REFRESH";
+
+    private Notification buildNotice() {
+        boolean remote = RemoteControl.enabled(this);
+        Notification.Builder b = new Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_upload_done)
+                .setContentTitle(remote ? L.t("互傳檔案與遠端操作已開啟") : L.t("互傳檔案已開啟"))
+                .setContentText(remote ? L.t("已配對的電腦可以遠端操作這支手機；到「設定 → 執行任務時」可以關閉")
+                        : L.t("已配對的裝置可以在同一個 Wi-Fi 取檔案；到「設定 → 互傳檔案」可以關閉"))
+                .setOngoing(true);
+        if (remote) {
+            PendingIntent off = PendingIntent.getService(this, 31, new Intent(this, TransferService.class).setAction(RemoteControl.ACTION_OFF),
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            b.addAction(new Notification.Action.Builder(null, L.t("停止遠端操作"), off).build());
+        }
+        return b.build();
     }
 
     /** 開一段時間的配對視窗（其他裝置才能對我發起配對）。 */
@@ -89,6 +115,15 @@ public class TransferService extends Service {
             TransferNotify.requestStop();
             return START_STICKY;
         }
+        if (intent != null && RemoteControl.ACTION_OFF.equals(intent.getAction())) {   // 通知上的「停止遠端操作」
+            RemoteControl.setEnabled(this, false);
+            if (!running) stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (intent != null && ACTION_REFRESH.equals(intent.getAction()) && running) {
+            startForeground(NOTIF_ID, buildNotice(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            return START_STICKY;
+        }
         try {
             return startUp();
         } catch (Throwable t) {
@@ -102,11 +137,7 @@ public class TransferService extends Service {
     private int startUp() {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         nm.createNotificationChannel(new NotificationChannel(CHANNEL, L.t("互傳檔案"), NotificationManager.IMPORTANCE_LOW));
-        Notification n = new Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_upload_done)
-                .setContentTitle(L.t("互傳檔案已開啟"))
-                .setContentText(L.t("已配對的裝置可以在同一個 Wi-Fi 取檔案；到「設定 → 互傳檔案」可以關閉"))
-                .setOngoing(true).build();
-        startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        startForeground(NOTIF_ID, buildNotice(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         if (!TransferStore.enabled(this)) {
             stopSelf();
             return START_NOT_STICKY;
@@ -143,6 +174,8 @@ public class TransferService extends Service {
             }
 
             @Override public String myFcmToken() { return FcmLab.myToken(c); }
+
+            @Override public String mcp(String peerId, String body) { return RemoteControl.handle(c, peerId, body); }
 
             @Override public void serverError(String peerId, String what) {
                 TransferStore.log(c, TransferStore.nameOf(c, peerId) + " → " + what);

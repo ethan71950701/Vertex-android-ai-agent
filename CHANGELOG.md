@@ -5,6 +5,8 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+- 新增「讓已配對的電腦遠端操作這支手機（MCP）」（設定 → 執行任務時，預設關）：電腦版互傳用 `PhoneAI.exe --mcp` 當 MCP 服務，Claude Desktop 等 AI 工具可以讀畫面、截圖、點擊、滑動、輸入、按鍵、開 App，或叫手機做整個任務；走互傳的配對與加密連線，付款、傳送、刪除、銀行 App、登入頁一律先在手機上問，通知上可以隨時停止｜New "Let paired computers control this phone (MCP)" (Settings → While a task runs, off by default): the PC transfer app runs as an MCP server with `PhoneAI.exe --mcp`, so AI tools such as Claude Desktop can read the screen, take screenshots, tap, swipe, type, press keys, open apps, or have the phone do a whole task. It uses the paired, encrypted transfer connection; payments, sending, deleting, banking apps and login pages always ask on the phone first, and the notification can stop it at any time
+
 ## 1.0.1925
 
 - 傳資料夾裡很多小檔案時變快：小檔案改成一條連線一批一批傳（以前每個檔案各連一次線），大檔案照舊單獨傳、可續傳；對方是舊版會自動改回逐檔（對方要更新才會變快）｜Sending folders with many small files is faster: small files now go over one connection in batches (instead of one connection per file); big files still go one by one and can resume. An older peer automatically falls back to one-by-one (the other side must update to get the speedup)

@@ -64,6 +64,8 @@ final class TransferServer {
         default void serverError(String peerId, String what) { }
         /** 已驗證的對方想把推播設定（Firebase 設定檔＋發送金鑰）傳給我：要使用者確認並存起來；接受回 true。會等使用者按（可能很久）。 */
         default boolean fcmSetupOffer(String peerId, String configJson, String keyJson) { return false; }
+        /** 已驗證的對方送來一則 MCP（JSON-RPC）訊息：回傳回應（通知回空字串）；遠端操作沒開回 null（回 403）。可能要等確認框或自動操作做完（很久）。 */
+        default String mcp(String peerId, String body) { return null; }
     }
 
     /** 接收端的使用者按了「停止」（keep=false）或「暫停」（keep=true）：host.progress 丟這個，伺服器會明確告訴對方，對方就不會當成斷線一直重試。 */
@@ -338,6 +340,9 @@ final class TransferServer {
                 case "/v1/fcmsetup":
                     receiveFcmSetup(in, out, au, params.get("size"));
                     break;
+                case "/v1/mcp":   // 電腦端的 MCP 橋接程式：本文是加密的 JSON-RPC 訊息，回應也加密
+                    receiveMcp(in, out, au, params.get("size"));
+                    break;
                 case "/v1/mkdir": {   // 傳整個資料夾：先在收件匣建好資料夾（含空資料夾），檔案再用 /v1/put 帶 dir 放進去
                     String made = makeInboxDir(params.get("dir"), "1".equals(params.get("fresh")));
                     if (made == null) { reply(out, 400, "bad dir"); return; }
@@ -486,6 +491,25 @@ final class TransferServer {
                 || FcmFiles.configProblem(config) != null || FcmFiles.mismatch(config, key) != null) { reply(out, 400, "bad files"); return; }
         boolean ok = host.fcmSetupOffer(au.peer, config, key);
         sendText(out, au, ok ? "accepted" : "declined");
+    }
+
+    private void receiveMcp(InputStream in, OutputStream out, Auth au, String size) throws IOException {
+        long expect;
+        try { expect = Long.parseLong(size == null ? "" : size.trim()); } catch (Exception e) { expect = -1; }
+        if (expect <= 0 || expect > McpServerCore.MAX_BODY) { reply(out, 413, "bad size"); return; }
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        try (InputStream body = new TransferCrypto.OpenedIn(in, TransferCrypto.encKey(au.key, au.nonce))) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = body.read(buf)) > 0) {
+                bo.write(buf, 0, n);
+                if (bo.size() > expect) { reply(out, 413, "larger than declared"); return; }
+            }
+        }
+        if (bo.size() != expect) { reply(out, 400, "size mismatch"); return; }
+        String resp = host.mcp(au.peer, bo.toString("UTF-8"));
+        if (resp == null) { reply(out, 403, "remote control off"); return; }
+        sendText(out, au, resp);
     }
 
     /**

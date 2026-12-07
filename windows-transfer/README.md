@@ -17,6 +17,13 @@ python -m unittest discover -s tests -v
 ## 打包成 .exe
 GitHub Actions 的 `.github/workflows/android.yml`（`windows` job）會在 Windows 機器上打包，產物是 `PhoneAI互傳.exe`；發布時改名成 `PhoneAI.exe`，跟手機 APK 放在同一個 Release。
 
+## 讓 AI 工具操作手機（MCP）
+手機先打開「設定 → 執行任務時 → 讓已配對的電腦遠端操作這支手機」，電腦跟手機配對好之後，在 Claude Desktop 的設定檔加：
+```json
+{"mcpServers": {"vertex-phone": {"command": "C:\\路徑\\PhoneAI.exe", "args": ["--mcp"]}}}
+```
+配對了好幾台就加 `"--device", "手機名稱"`。詳細見 `docs/MCP_SERVER.md`。
+
 ## 資料位置
 - 設定、已配對裝置與金鑰：`%APPDATA%\PhoneAI互傳\config.json`（只存在這台電腦）
 - 收到的檔案：`下載\PhoneAI`

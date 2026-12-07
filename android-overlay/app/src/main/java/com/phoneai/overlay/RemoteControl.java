@@ -1,0 +1,279 @@
+package com.phoneai.overlay;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+
+import org.json.JSONObject;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * 讓已配對的電腦遠端操作這支手機（MCP）：電腦端的橋接程式（windows-transfer --mcp）經過互傳檔案的連線送來 MCP 訊息，
+ * 這裡執行讀螢幕、截圖、點擊、滑動、輸入、按鍵、開 App、整個任務（run_task）。
+ * 安全：①「設定 → 執行任務時」的開關，預設關；關著伺服器回 403。②只有配對過的裝置連得進來（互傳的簽章＋加密）。
+ * ③每次遠端動作都記進互傳紀錄，並跳一則通知，上面有「停止遠端操作」（直接關掉開關，正在跑的任務也停）。
+ * ④受保護的 App（銀行、支付、密碼管理）與登入頁：先在手機上問；點到看起來敏感的按鈕（付款、傳送、刪除…）每次都問；
+ * 輸入框有字時按 Enter（可能送出訊息）要問。確認框沒回應＝不同意。
+ */
+final class RemoteControl {
+    private RemoteControl() { }
+
+    static final String PREF = "remote_mcp_on";
+    static final String ACTION_OFF = "com.phoneai.overlay.REMOTE_MCP_OFF";
+    private static final String CHANNEL = "remote_mcp";
+    private static final int NOTIF_ID = 7303;
+    private static final long APPROVAL_MS = 10 * 60_000L;   // 「不再問」的有效時間（對同一台電腦、同一類）
+
+    /** 對方編號|類別（套件名稱、enter）→ 同意到什麼時候。 */
+    private static final Map<String, Long> APPROVED = new ConcurrentHashMap<>();
+    private static volatile boolean remoteTask;   // 正在跑遠端叫的 run_task
+
+    private static SharedPreferences cfg(Context c) { return c.getSharedPreferences("cfg", Context.MODE_PRIVATE); }
+
+    /** 開關開著、而且互傳也開著（遠端操作走互傳的連線）。 */
+    static boolean enabled(Context c) { return cfg(c).getBoolean(PREF, false) && TransferStore.enabled(c); }
+
+    static boolean switchOn(Context c) { return cfg(c).getBoolean(PREF, false); }
+
+    static void setEnabled(Context c, boolean on) {
+        cfg(c).edit().putBoolean(PREF, on).apply();
+        APPROVED.clear();
+        if (on) {
+            if (!TransferStore.enabled(c)) TransferStore.setEnabled(c, true);   // 遠端操作走互傳的連線：一起打開
+            else TransferService.start(c);
+            TransferStore.log(c, L.t("已開啟：讓電腦遠端操作這支手機"));
+        } else {
+            if (remoteTask) AgentLoop.cancel();
+            cancelNotice(c);
+            TransferStore.log(c, L.t("已關閉：讓電腦遠端操作這支手機"));
+        }
+        TransferService.refreshNotice(c);
+    }
+
+    /** 伺服器收到一則 MCP 訊息（已驗證的對方）。遠端操作沒開回 null。 */
+    static String handle(Context c, String peer, String body) {
+        if (!enabled(c)) return null;
+        return McpServerCore.handle(body, peer, (p, name, args) -> call(c, p, name, args));
+    }
+
+    private static McpServerCore.Result call(Context c, String peer, String name, JSONObject a) throws Exception {
+        if (!enabled(c)) return McpServerCore.Result.fail("Remote control was turned off on the phone.");
+        String who = TransferStore.nameOf(c, peer);
+        notice(c, who, what(name, a));
+        TransferStore.log(c, String.format(L.t("「%s」遠端操作：%s"), who, what(name, a)));
+        if ("list_apps".equals(name)) return McpServerCore.Result.ok(listApps(c));
+        if ("run_task".equals(name)) return runTask(c, who, a.optString("task").trim());
+        if (AgentLoop.busy()) return McpServerCore.Result.fail("The phone is busy with another automated task. Try again later.");
+        BgDisplay.stopIfLingering();
+
+        String fg = ElementList.foregroundPackage();
+        Set<String> ok = approvedFor(peer);
+        String[] sens = ProtectedApps.sensitive(c, fg, ok);   // 金融／支付／密碼管理，或畫面有密碼輸入框
+        if (sens != null) {
+            int ans = ConfirmActivity.askTri(c, String.format(L.t("「%s」想遠端讀取或操作這支手機。"), who) + "\n" + sens[1], true);
+            if (ans == 0) return declined();
+            if (ans == 2) approve(peer, sens[0]);
+        }
+        int[] wh = AgentLoop.screenSize();
+        switch (name) {
+            case "screen_read":
+                return McpServerCore.Result.ok(screenText(c, fg, wh));
+            case "screenshot": {
+                int width = Math.max(240, Math.min(1080, a.optInt("width", 720)));
+                String b64 = AgentLoop.screenshot(width);
+                if (b64 == null) return McpServerCore.Result.fail("Screenshot failed (no root/Shizuku permission, or the accessibility service is off).");
+                return McpServerCore.Result.image("Screenshot of " + appName(c, fg) + ", " + width + " px wide. Coordinates for actions are 0-1000.", b64);
+            }
+            case "tap": case "long_press": {
+                double x = a.optDouble("x"), y = a.optDouble("y");
+                String label = ElementList.labelAt((int) Math.round(x * wh[0] / 1000.0), (int) Math.round(y * wh[1] / 1000.0));
+                if (AgentLoop.isSensitiveLabel(label) && !AgentLoop.isStatusLabel(label)
+                        && !ConfirmActivity.ask(c, String.format(L.t("「%s」要遠端點「%s」，看起來是敏感操作（付款、傳送、刪除…）。要允許嗎？"), who, label)))
+                    return declined();
+                JSONObject act = new JSONObject().put("action", "tap".equals(name) ? "tap" : "longpress").put("x", x).put("y", y);
+                if (a.has("ms")) act.put("ms", a.optInt("ms"));
+                return run(c, act, label.isEmpty() ? null : label);
+            }
+            case "swipe":
+                return run(c, new JSONObject().put("action", "swipe").put("x1", a.optDouble("x1")).put("y1", a.optDouble("y1"))
+                        .put("x2", a.optDouble("x2")).put("y2", a.optDouble("y2")).put("ms", a.optInt("ms", 300)), null);
+            case "type_text":
+                return run(c, new JSONObject().put("action", "type").put("text", a.optString("text")).put("clear", a.optBoolean("clear", true)), null);
+            case "press_key": {
+                String k = a.optString("key");
+                if ("enter".equals(k)) {
+                    String typed = focusedText(wh);
+                    if (!typed.isEmpty() && !ok.contains("enter")) {   // 輸入框有字：按 Enter 可能就把訊息送出去了
+                        int ans = ConfirmActivity.askTri(c, String.format(L.t("「%s」要遠端按 Enter，可能會送出輸入框裡的「%s」。要允許嗎？"), who, typed), true);
+                        if (ans == 0) return declined();
+                        if (ans == 2) approve(peer, "enter");
+                    }
+                }
+                return run(c, new JSONObject().put("action", k), null);
+            }
+            case "open_app": {
+                String n = a.optString("name").trim();
+                String pkg = n.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+") && installed(c, n) ? n : AgentLoop.findPackage(c, n);
+                if (pkg == null) return McpServerCore.Result.fail("No installed app named \"" + n + "\". Call list_apps to see the names.");
+                if (ProtectedApps.isProtected(c, pkg) && !ok.contains(pkg)) {
+                    int ans = ConfirmActivity.askTri(c, String.format(L.t("「%s」想遠端開啟「%s」（金融／支付類，或你標記保護的 App）。要允許嗎？"), who, ProtectedApps.label(c, pkg)), true);
+                    if (ans == 0) return declined();
+                    if (ans == 2) approve(peer, pkg);
+                }
+                return run(c, new JSONObject().put("action", "open").put("pkg", pkg), null);
+            }
+            default:
+                return McpServerCore.Result.fail("Unknown tool: " + name);
+        }
+    }
+
+    /** 交給自動操作的執行函式（跟 root／Shizuku／無障礙三種模式一樣的做法）。 */
+    private static McpServerCore.Result run(Context c, JSONObject act, String label) {
+        String r = AgentLoop.executeRemote(c, act);
+        if (r == null) return McpServerCore.Result.fail("The phone is busy with another automated task. Try again later.");
+        boolean bad = r.startsWith("做不到") || r.startsWith("錯誤") || r.startsWith("找不到") || r.startsWith("打不開") || r.startsWith("沒有");
+        String text = r + (label == null ? "" : "（" + label + "）");
+        return bad ? McpServerCore.Result.fail(text) : McpServerCore.Result.ok(text);
+    }
+
+    private static McpServerCore.Result runTask(Context c, String who, String task) {
+        if (AgentLoop.busy()) return McpServerCore.Result.fail("The phone is busy with another automated task. Try again later.");
+        AgentLoop.Ui ui = new AgentLoop.Ui() {
+            @Override public void hide() { }
+            @Override public void status(String text) { notice(c, who, "run_task：" + text); }
+            @Override public boolean confirm(String msg) { return ConfirmActivity.ask(c, String.format(L.t("（「%s」遠端叫的任務）"), who) + msg); }
+            @Override public int confirm3(String msg, boolean offerSkip) { return ConfirmActivity.askTri(c, String.format(L.t("（「%s」遠端叫的任務）"), who) + msg, offerSkip); }
+        };
+        remoteTask = true;
+        try {
+            String open = null, macroTask = null;
+            try {   // 跟定時自動操作一樣：先用路由判斷要開哪個 App
+                Router.Decision d = Router.decide(c, task);
+                if (d != null && Router.AGENT.equals(d.kind)) { open = Router.isSystemInfoQuestion(task) ? null : d.openPkg; macroTask = d.macroTask; }
+            } catch (Throwable ignored) { }
+            String res = AgentLoop.run(c, task, ui, open, macroTask);
+            if (!enabled(c)) return McpServerCore.Result.fail("Stopped: remote control was turned off on the phone. " + (res == null ? "" : res));
+            return McpServerCore.Result.ok(res == null || res.trim().isEmpty() ? "Done (no text result)." : res);
+        } finally {
+            remoteTask = false;
+        }
+    }
+
+    private static McpServerCore.Result declined() {
+        return McpServerCore.Result.fail("The user declined on the phone (or did not answer within 2 minutes). Do not retry the same action; ask the user what to do.");
+    }
+
+    // ---------- 讀畫面 ----------
+
+    private static String screenText(Context c, String fg, int[] wh) {
+        List<JSONObject> els = ElementList.collect(wh[0], wh[1]);
+        StringBuilder sb = new StringBuilder();
+        sb.append("App: ").append(appName(c, fg)).append('\n');
+        sb.append("Screen: ").append(wh[0]).append('x').append(wh[1]).append(" px; coordinates below are 0-1000 (element centers)\n");
+        if (els.isEmpty()) return sb.append("(No readable elements. The accessibility service may be off, or this is a game/canvas: use screenshot.)").toString();
+        for (JSONObject o : els) {
+            String k = o.optString("k");
+            String kind = "輸入框".equals(k) ? "input" : "按鈕".equals(k) ? "button" : "text";
+            String t = o.optString("t");
+            sb.append(o.optInt("n")).append(". ").append(kind).append(o.optBoolean("f") ? " (focused)" : "")
+                    .append(" \"").append(t).append("\" @").append(o.optInt("x")).append(',').append(o.optInt("y"));
+            if (AgentLoop.isSensitiveLabel(t) && !AgentLoop.isStatusLabel(t)) sb.append(" [sensitive: phone will ask the user]");
+            sb.append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** 已聚焦的輸入框裡的字（沒有回空字串）。 */
+    private static String focusedText(int[] wh) {
+        for (JSONObject o : ElementList.collect(wh[0], wh[1]))
+            if ("輸入框".equals(o.optString("k")) && o.optBoolean("f")) return o.optString("t").trim();
+        return "";
+    }
+
+    private static String listApps(Context c) {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, String> e : Router.apps(c).entrySet()) {
+            if (sb.length() > 12000) { sb.append("…"); break; }
+            sb.append(e.getKey()).append('\t').append(e.getValue()).append('\n');
+        }
+        return sb.length() == 0 ? "(no apps found)" : sb.toString();
+    }
+
+    private static boolean installed(Context c, String pkg) {
+        try {
+            return c.getPackageManager().getLaunchIntentForPackage(pkg) != null;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static String appName(Context c, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return "(unknown)";
+        return ProtectedApps.label(c, pkg) + " (" + pkg + ")";
+    }
+
+    // ---------- 同意紀錄 ----------
+
+    private static Set<String> approvedFor(String peer) {
+        Set<String> s = new HashSet<>();
+        long now = System.currentTimeMillis();
+        for (Map.Entry<String, Long> e : APPROVED.entrySet()) {
+            if (e.getValue() < now) { APPROVED.remove(e.getKey()); continue; }
+            if (e.getKey().startsWith(peer + "|")) s.add(e.getKey().substring(peer.length() + 1));
+        }
+        return s;
+    }
+
+    private static void approve(String peer, String what) { APPROVED.put(peer + "|" + what, System.currentTimeMillis() + APPROVAL_MS); }
+
+    // ---------- 通知 ----------
+
+    /** 給紀錄與通知看的一行說明。 */
+    static String what(String name, JSONObject a) {
+        switch (name) {
+            case "tap": case "long_press": return name + " " + a.optInt("x") + "," + a.optInt("y");
+            case "swipe": return name + " " + a.optInt("x1") + "," + a.optInt("y1") + " → " + a.optInt("x2") + "," + a.optInt("y2");
+            case "type_text": return name + "（" + a.optString("text").length() + L.t(" 個字") + "）";
+            case "press_key": return name + " " + a.optString("key");
+            case "open_app": return name + " " + a.optString("name");
+            case "run_task": {
+                String t = a.optString("task");
+                return name + "：" + (t.length() > 40 ? t.substring(0, 40) + "…" : t);
+            }
+            default: return name;
+        }
+    }
+
+    /** 「某某正在遠端操作」通知，附「停止遠端操作」；一分鐘沒有新動作就自己消失。 */
+    private static void notice(Context c, String who, String what) {
+        try {
+            NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL, L.t("遠端操作"), NotificationManager.IMPORTANCE_DEFAULT));
+            PendingIntent off = PendingIntent.getService(c, 31, new Intent(c, TransferService.class).setAction(ACTION_OFF),
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            Notification n = new Notification.Builder(c, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view)
+                    .setContentTitle(String.format(L.t("「%s」正在遠端操作這支手機"), who))
+                    .setContentText(what)
+                    .setOnlyAlertOnce(true)
+                    .setTimeoutAfter(60_000)
+                    .addAction(new Notification.Action.Builder(null, L.t("停止遠端操作"), off).build())
+                    .build();
+            nm.notify(NOTIF_ID, n);
+        } catch (Throwable ignored) { }
+    }
+
+    private static void cancelNotice(Context c) {
+        try {
+            ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(NOTIF_ID);
+        } catch (Throwable ignored) { }
+    }
+}

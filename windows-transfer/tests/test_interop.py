@@ -19,7 +19,7 @@ from unittest import mock
 import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from phoneai_transfer import crypto, folder, net  # noqa: E402
+from phoneai_transfer import crypto, folder, mcp_bridge, net  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 JAVA_SRC = os.path.join(HERE, "..", "..", "android-overlay", "app", "src", "main", "java", "com", "phoneai", "overlay")
@@ -27,7 +27,7 @@ HARNESS = os.path.join(HERE, "java")
 # 手機版 Transfer*.java 直接用到的純 Java 類別（沒有 Android 相依），一起編譯
 JAVA_FILES = ("TransferCrypto.java", "TransferServer.java", "TransferClient.java", "TransferDiscovery.java",
               "Checksum.java", "Resume.java", "SpaceCheck.java", "PendingStore.java", "FcmFiles.java", "Doorbell.java",
-              "FolderTransfer.java", "BrowseLoader.java")
+              "FolderTransfer.java", "BrowseLoader.java", "McpServerCore.java")
 JSON_VER = "20231013"   # 跟 android-overlay/app/build.gradle 的 testImplementation 同一版
 JSON_SHA256 = "0f18192df289114e17aa1a0d0a7f8372cc9f5c7e4f7e39adcf8906fe714fa7d3"
 JSON_URL = f"https://repo1.maven.org/maven2/org/json/json/{JSON_VER}/json-{JSON_VER}.jar"
@@ -187,6 +187,30 @@ class Interop(unittest.TestCase):
         saved = c.put(self.payload)
         self.assertEqual("hello.txt", saved)
         self.assertTrue(os.path.exists(os.path.join(self.share, "javainbox", "hello.txt")))
+
+    def test_mcp_bridge_to_java_server(self):
+        """電腦端 MCP 橋接 → 手機版 Java 伺服器的 /v1/mcp（簽章＋加密）→ McpServerCore，來回都通。"""
+        import json
+        port, proc = self.start_java_server()
+        c = net.Client("127.0.0.1", port, "pyphone", "PyPC", self.key)
+
+        class P:
+            def send(self, line):
+                return c.mcp(line)
+        cache = os.path.join(self.share, "tools.json")
+        b = mcp_bridge.Bridge(P(), cache)
+        tools = json.loads(b.handle('{"jsonrpc":"2.0","id":1,"method":"tools/list"}'))["result"]["tools"]
+        self.assertIn("tap", [t["name"] for t in tools])
+        self.assertTrue(os.path.exists(cache))
+        r = json.loads(b.handle('{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"tap","arguments":{"x":500,"y":250}}}'))
+        self.assertFalse(r["result"]["isError"])
+        self.assertTrue(r["result"]["content"][0]["text"].startswith("pyphone tap"))
+        r = json.loads(b.handle('{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"screenshot","arguments":{}}}'))
+        self.assertEqual("image", r["result"]["content"][1]["type"])
+        self.assertIsNone(b.handle('{"jsonrpc":"2.0","method":"notifications/initialized"}'))
+        big = '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"type_text","arguments":{"text":"' + "字" * 1500 + '"}}}'
+        r = json.loads(b.handle(big))
+        self.assertFalse(r["result"]["isError"])
 
     def test_python_client_wrong_key_is_rejected(self):
         port, proc = self.start_java_server()

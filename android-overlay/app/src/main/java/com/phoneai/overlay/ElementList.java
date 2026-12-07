@@ -131,6 +131,45 @@ final class ElementList {
         for (int i = 0; i < n.getChildCount() && out.size() < MAX; i++) walk(n.getChild(i), w, h, out);
     }
 
+    /**
+     * 螢幕像素座標 (px,py) 上最小的、可以點的元件的名稱（自己沒有文字就用裡面第一個文字）；點的地方沒有可點的元件回空字串。
+     * 遠端操作（MCP）用：電腦端只給座標，要靠它知道點下去的是不是「付款」「傳送」這類按鈕。
+     */
+    static String labelAt(int px, int py) {
+        RippleAccessibilityService svc = RippleAccessibilityService.instance;
+        if (svc == null) return "";
+        try {
+            AccessibilityNodeInfo r = targetRoot(svc);
+            if (r == null) return "";
+            AccessibilityNodeInfo best = null;
+            long bestArea = Long.MAX_VALUE;
+            java.util.ArrayDeque<AccessibilityNodeInfo> q = new java.util.ArrayDeque<>();
+            q.add(r);
+            int seen = 0;
+            Rect b = new Rect();
+            while (!q.isEmpty() && seen < 1500) {
+                AccessibilityNodeInfo n = q.poll();
+                seen++;
+                if (!n.isVisibleToUser()) continue;
+                n.getBoundsInScreen(b);
+                if (!b.contains(px, py)) continue;
+                if (n.isClickable() || n.isLongClickable() || n.isCheckable()) {
+                    long area = (long) b.width() * b.height();
+                    if (area < bestArea) { bestArea = area; best = n; }
+                }
+                for (int i = 0; i < n.getChildCount(); i++) {
+                    AccessibilityNodeInfo c = n.getChild(i);
+                    if (c != null) q.add(c);
+                }
+            }
+            if (best == null) return "";
+            String l = label(best);
+            return l.isEmpty() ? descendantText(best, 0) : l;
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
     /** 容器底下第一個有文字的子元件的文字（最多往下 3 層、每層看前 6 個）；沒有回空字串。 */
     private static String descendantText(AccessibilityNodeInfo n, int depth) {
         if (n == null || depth > 3) return "";

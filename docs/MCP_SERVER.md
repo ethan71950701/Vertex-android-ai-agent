@@ -1,0 +1,46 @@
+# 讓電腦上的 AI 工具操作手機（MCP 服務）
+
+> 狀態（2026-12-07）：已實作，單元測試與互通測試通過；手機與 Windows 實機未測。
+
+使用者要求（2026-12-07）：「把我們的服務包裝成 MCP 在其他地方用」，先做低階操作（連同讀畫面與整個任務）。
+
+## 怎麼連
+```
+Claude Desktop／Claude Code（MCP 用戶端）
+   │ stdio（一行一則 JSON-RPC）
+PhoneAI.exe --mcp（windows-transfer/phoneai_transfer/mcp_bridge.py）
+   │ 互傳檔案的連線：POST /v1/mcp?size=N，配對過的長期金鑰簽章、本文與回應 AES-GCM 加密
+手機 TransferServer → RemoteControl（Android）→ McpServerCore（純 Java：initialize、tools/list、tools/call）
+```
+- 不另外開 HTTP 埠、不需要公開網址：區網或 Tailscale，跟互傳檔案一樣。claude.ai 網頁版的遠端連接器（要公開 HTTPS＋OAuth）**沒做**。
+- 工具清單在手機上；電腦端只轉送。`initialize`／`ping` 電腦端自己回（手機睡著也能先接上）；`tools/list` 成功一次就存在 `%APPDATA%\PhoneAI互傳\mcp_tools_<手機編號>.json`，之後手機連不上時先給這份。
+- 電腦端不寫 `config.json`（視窗版可能同時開著）。
+
+## 設定
+- 手機：「設定 → 執行任務時 → 讓已配對的電腦遠端操作這支手機（MCP）」，預設關。打開會一起打開互傳檔案，伺服器常駐（通知上有「停止遠端操作」）。
+- 電腦：先用電腦版互傳跟手機配對。Claude Desktop 的 `claude_desktop_config.json`：
+  ```json
+  {"mcpServers": {"vertex-phone": {"command": "C:\\路徑\\PhoneAI.exe", "args": ["--mcp"]}}}
+  ```
+  配對了好幾台時加 `"--device", "手機名稱"`。Claude Code：`claude mcp add vertex-phone -- C:\路徑\PhoneAI.exe --mcp`。
+
+## 工具（座標 0～1000）
+`screen_read`（前景 App＋元件清單）、`screenshot`（JPEG）、`tap`、`long_press`、`swipe`、`type_text`、`press_key`（back／home／enter）、`open_app`、`list_apps`、`run_task`（交給手機自己的自動操作做完整個任務，用手機上的 API Key）。
+沒開放：shell、檔案（檔案用原本的互傳）、API Key、設定。
+
+## 安全
+1. 開關預設關；關著 `/v1/mcp` 回 403。只有配對過的電腦連得進來。
+2. 每個遠端動作都記進互傳紀錄，並跳「某某正在遠端操作」通知（一分鐘沒動作自動消失），上面有「停止遠端操作」：關掉開關、停掉遠端叫的任務。
+3. 手機上確認（沒回應＝不同意，最多等 2 分鐘）：
+   - 前景是受保護的 App（銀行、支付、密碼管理、使用者標記的）或登入頁（有密碼框）：讀畫面或操作前先問（可選「不再問」，對這台電腦有效 10 分鐘）。
+   - `tap`／`long_press` 點到的元件（`ElementList.labelAt` 找座標上最小的可點元件）名稱是敏感字（付款、傳送、刪除…）：每次都問。
+   - 輸入框有字時 `press_key enter`（可能送出訊息）：問（可選 10 分鐘不再問）。
+   - `open_app` 開受保護的 App：問。
+   - `run_task` 照自動操作原本的規則問。
+4. 跟手機上的自動操作共用同一道門（`AgentLoop.GATE`）：手機正在自動操作時遠端動作回「忙碌」。
+5. 參數檢查在 `McpServerCore.checkArgs`（座標範圍、按鍵白名單、文字長度），不合法的不會送到執行函式。
+
+## 限制
+- 手機重開機後要打開 App 一次，伺服器才會再開起來。
+- 低階動作沒有「任務」可以比對，所以敏感字一律問（自動操作裡任務本身提到的字不會問）。
+- 打包成視窗程式的 exe 用 stdio：`mcp_bridge._std_streams` 在 `sys.stdin` 是 None 時直接拿 Windows 標準輸入輸出代碼；Windows 實機未測。
