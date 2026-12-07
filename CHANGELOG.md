@@ -5,6 +5,7 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+- 傳資料夾裡很多小檔案時變快：小檔案改成一條連線一批一批傳（以前每個檔案各連一次線），大檔案照舊單獨傳、可續傳；對方是舊版會自動改回逐檔（對方要更新才會變快）｜Sending folders with many small files is faster: small files now go over one connection in batches (instead of one connection per file); big files still go one by one and can resume. An older peer automatically falls back to one-by-one (the other side must update to get the speedup)
 ## 1.0.1923
 
 - 互傳可以傳整個資料夾（含子資料夾與空資料夾，保留目錄結構）：互傳頁每台裝置多了「傳資料夾」，瀏覽對方時長按資料夾或按「接收整個資料夾」，搜尋結果點資料夾也行；同名資料夾會另存成「名稱 (1)」；跟助理說「把 Download/旅行 整個傳到電腦」也可以。電腦版也一起支援（「傳資料夾」按鈕、拖曳資料夾、瀏覽時接收整個資料夾）。對方要更新到這一版才能收資料夾｜File transfer can now send whole folders (with subfolders and empty folders, keeping the structure): each device on the transfer page has "Send folder"; when browsing another device, long-press a folder or tap "Receive whole folder"; tapping a folder in search results also works. A folder with the same name is saved as "Name (1)". You can also ask the assistant to send a whole folder. The Windows app supports it too ("Send folder" button, drag a folder in, receive a whole folder while browsing). The receiving side must be updated to this version to receive folders

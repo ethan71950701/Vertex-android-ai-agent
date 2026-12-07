@@ -1567,6 +1567,7 @@ final class LEn {
         m.put("（已傳完 ", " (");
         m.put("（已收完 ", " (");
         m.put("傳資料夾", "Send folder");
+        m.put("收資料夾時出錯：", "Error receiving folder: ");
         m.put("只能選手機內部儲存空間裡的資料夾", "Please pick a folder in the phone's internal storage");
         m.put("準備傳送資料夾…（進度看通知列）", "Preparing to send the folder… (see the notification for progress)");
         m.put("這支手機沒有可以選資料夾的畫面", "This phone has no folder picker");
