@@ -93,9 +93,11 @@ class RemoteBrowser:
         t, size, p = self.rows[sel[0]]
         if t == "D":
             self.load(p)
-        elif messagebox.askyesno("接收", f"接收「{p.rsplit('/', 1)[-1]}」到電腦的下載\\PhoneAI？", parent=self.win):
-            self.win.destroy()
-            self.app._run(lambda: self.app.svc.fetch_file(self.peer["id"], p, self.app.svc.store.inbox()))
+        else:
+            dest = self.app._fetch_dest(self.win, f"接收「{p.rsplit('/', 1)[-1]}」")
+            if dest:
+                self.win.destroy()
+                self.app._run(lambda: self.app.svc.fetch_file(self.peer["id"], p, dest))
 
 
     def _fetch_folder(self):
@@ -108,9 +110,10 @@ class RemoteBrowser:
             messagebox.showinfo("接收資料夾", "先點進要接收的資料夾，或在清單裡選一個資料夾。", parent=self.win)
             return
         name = target.rstrip("/").rsplit("/", 1)[-1]
-        if messagebox.askyesno("接收資料夾", f"接收整個資料夾「{name}」（含子資料夾）到電腦的下載\\PhoneAI？", parent=self.win):
+        dest = self.app._fetch_dest(self.win, f"接收整個資料夾「{name}」（含子資料夾）")
+        if dest:
             self.win.destroy()
-            self.app._run(lambda: self.app.svc.fetch_folder(self.peer["id"], target, self.app.svc.store.inbox()))
+            self.app._run(lambda: self.app.svc.fetch_folder(self.peer["id"], target, dest))
 
 
 def parent_of(p):
@@ -203,6 +206,14 @@ class App:
         ttk.Button(row1, text="改名稱", command=self._rename).pack(side="right", padx=6)
         self.me_label = ttk.Label(outer, text="", style="Hint.TLabel", justify="left", wraplength=500)
         self.me_label.pack(anchor="w", pady=(8, 0))
+        inrow = ttk.Frame(outer)
+        inrow.pack(fill="x", pady=(6, 0))
+        ttk.Button(inrow, text="變更收檔資料夾", command=self._choose_inbox).pack(side="left")
+        self.reset_inbox_btn = ttk.Button(inrow, text="用預設資料夾", command=self._reset_inbox)
+        self.reset_inbox_btn.pack(side="left", padx=6)
+        self.ask_dest = tk.BooleanVar(value=self.svc.store.ask_dest())
+        ttk.Checkbutton(inrow, text="每次都詢問存放位置", variable=self.ask_dest,
+                        command=lambda: self.svc.store.set_ask_dest(self.ask_dest.get())).pack(side="left", padx=(6, 0))
         if startup.supported():
             startup.heal()
             if not self.svc.store.autostart_default_done():   # 第一次：預設打開（手機要找得到電腦，電腦得一開機就在跑）；之後使用者關掉就不再動
@@ -274,6 +285,7 @@ class App:
     def refresh(self):
         ip = ", ".join(net._local_ips()) or "?"
         self.me_label.config(text=f"名稱：{self.svc.store.my_name()}\n收到的檔案：{self.svc.store.inbox()}")
+        self.reset_inbox_btn.config(state="normal" if self.svc.store.custom_inbox() else "disabled")
         if self.svc.running:
             self.state_label.config(text=f"運作中 · {ip}")
         else:
@@ -372,7 +384,52 @@ class App:
         else:
             peer = self.result_source
             get = self.svc.fetch_folder if t == "D" else self.svc.fetch_file
-            self._run(lambda: get(peer["id"], path, self.svc.store.inbox()))
+            dest = self.svc.store.inbox()
+            if self.svc.store.ask_dest():
+                dest = self._fetch_dest(self.root, f"接收「{path.rstrip('/').rsplit('/', 1)[-1]}」")
+                if not dest:
+                    return
+            self._run(lambda: get(peer["id"], path, dest))
+
+    # ---- 收檔位置 ----
+    def _choose_inbox(self):
+        d = filedialog.askdirectory(parent=self.root, title="選擇收到的檔案要放在哪個資料夾", initialdir=self.svc.store.inbox())
+        if d:
+            self.svc.store.set_inbox(d)
+            self.refresh()
+
+    def _reset_inbox(self):
+        self.svc.store.set_inbox(None)
+        self.refresh()
+
+    def _fetch_dest(self, parent, what):
+        """從對方取回東西要放哪：開了「每次都詢問」就讓使用者選（取消＝不接收），沒開就問一聲、放收件匣。"""
+        inbox = self.svc.store.inbox()
+        if self.svc.store.ask_dest():
+            return filedialog.askdirectory(parent=parent, title=what + "：要存到哪個資料夾？", initialdir=inbox) or None
+        return inbox if messagebox.askyesno("接收", f"{what}到「{inbox}」？", parent=parent) else None
+
+    def _ask_where(self, peer_id, paths):
+        """「每次都詢問」：對方傳來的一批收好了，問要存到哪；取消就留在收件匣。"""
+        paths = [p for p in paths if os.path.exists(p)]
+        if not paths:
+            return
+        who = self.svc._name(peer_id)
+        names = "、".join(os.path.basename(p) for p in paths[:3]) + (f" 等 {len(paths)} 項" if len(paths) > 3 else "")
+        self._show()
+        d = filedialog.askdirectory(parent=self.root, title=f"{who} 傳來 {names}：要存到哪個資料夾？（取消＝留在收件匣）",
+                                    initialdir=self.svc.store.inbox())
+        if not d:
+            return
+
+        def work():
+            try:
+                moved = self.svc.save_to(paths, d)
+                self.svc.events.put(("notice", f"已存到 {d}（{len(moved)} 項）"))
+                self.svc.events.put(("log", None))
+            except Exception as e:
+                self.svc.events.put(("error", f"搬不過去：{e}\n檔案還在 {self.svc.store.inbox()}"))
+        threading.Thread(target=work, daemon=True).start()
 
     def _set_enabled(self, on):
         self.svc.store.set_enabled(on)
@@ -590,6 +647,11 @@ class App:
                     self._pair_request(data)
         except Exception:
             pass   # 佇列空了
+        try:
+            for peer_id, paths in self.svc.due_asks():
+                self._ask_where(peer_id, paths)
+        except Exception:
+            pass
         self.root.after(200, self._pump)
 
     def _pair_request(self, p):

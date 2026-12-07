@@ -60,7 +60,7 @@ final class FileTools {
                     if (p.isEmpty()) return "錯誤：要給檔案路徑（先用 file_find 找到）";
                     TransferNotify.begin();
                     TransferClient cl = client(c, dev);
-                    if (a.optBoolean("folder")) return fetchFolderWith(c, cl, dev, p);
+                    if (a.optBoolean("folder")) return fetchFolderWith(c, cl, dev, p, TransferStore.inbox());
                     TransferStore.inbox().mkdirs();
                     purgeOldParts(TransferStore.inbox());
                     File dest = reserveDest(TransferStore.inbox(), new File(p.replace('\\', '/')).getName(), reuseNameFor(c, peerNamed(c, dev), p));
@@ -69,7 +69,7 @@ final class FileTools {
                     long n;
                     try {
                         n = cl.download(p, dest, (d, t) -> TransferNotify.progress(c, L.t("正在從 ") + dev + L.t(" 取回"),
-                                L.t("存到：下載/PhoneAI"), dest.getName(), d, t));
+                                L.t("存到：") + TransferStore.inboxLabel(), dest.getName(), d, t));
                     } catch (TransferNotify.Stopped s) {
                         TransferNotify.finish(c, L.t("已停止，未完成的檔案已刪除"));
                         return "已停止，未完成的檔案已刪除";
@@ -82,14 +82,14 @@ final class FileTools {
                             cl.untrack();
                             releaseDest(dest);
                             held[0] = null;
-                            return fetchFolderWith(c, cl, dev, p);
+                            return fetchFolderWith(c, cl, dev, p, TransferStore.inbox());
                         }
                         TransferNotify.haltedById(c, cl.trackedId(), io.getMessage(), false);   // 意外中斷：通知留著，可以按「繼續」
                         throw io;
                     }
                     TransferStore.log(c, L.t("取回 ") + dest.getName() + "（" + TransferStore.size(n) + "）" + shaNote(cl));
-                    TransferNotify.finishFile(c, L.t("已存到 下載/PhoneAI/") + dest.getName() + "（" + TransferStore.size(n) + "）" + shaNote(cl), dest);   // 點通知開啟檔案
-                    return "已存到 下載/PhoneAI/" + dest.getName() + "（" + TransferStore.size(n) + "）";
+                    TransferNotify.finishFile(c, L.t("已存到 ") + TransferStore.inboxLabel() + "/" + dest.getName() + "（" + TransferStore.size(n) + "）" + shaNote(cl), dest);   // 點通知開啟檔案
+                    return "已存到 " + TransferStore.relOf(dest) + "（" + TransferStore.size(n) + "）";
                 }
                 case "file_send": {
                     if (local) return "錯誤：file_send 要指定接收的 device";
@@ -156,11 +156,14 @@ final class FileTools {
         }
     }
 
-    /** 手動從已配對的裝置取回整個資料夾到 下載/PhoneAI（要在背景執行緒呼叫）。 */
-    static String fetchFolder(Context c, TransferStore.Peer p, String remoteDir) throws Exception {
+    /** 手動從已配對的裝置取回整個資料夾到收件匣（要在背景執行緒呼叫）。 */
+    static String fetchFolder(Context c, TransferStore.Peer p, String remoteDir) throws Exception { return fetchFolder(c, p, remoteDir, null); }
+
+    /** 同上，放到 destParent 底下（null＝收件匣；「每次都詢問」時是使用者選的資料夾）。 */
+    static String fetchFolder(Context c, TransferStore.Peer p, String remoteDir, File destParent) throws Exception {
         TransferNotify.begin();
         try {
-            return fetchFolderWith(c, clientFor(c, p), p.name, remoteDir);
+            return fetchFolderWith(c, clientFor(c, p), p.name, remoteDir, destParent == null ? TransferStore.inbox() : destParent);
         } catch (TransferNotify.Stopped s) {
             TransferNotify.finish(c, L.t("已停止，未完成的檔案已刪除"));
             return L.t("已停止");
@@ -199,7 +202,7 @@ final class FileTools {
         }
     }
 
-    private static String fetchFolderWith(Context c, TransferClient cl, String dev, String remoteDir) throws Exception {
+    private static String fetchFolderWith(Context c, TransferClient cl, String dev, String remoteDir, File destParent) throws Exception {
         TransferNotify.phase(c, L.t("正在讀取對方的資料夾內容…"), L.t("讀取中"));
         FolderTransfer.Plan plan = FolderTransfer.scanRemote(cl::listPage, remoteDir);
         if (plan.items.isEmpty()) {
@@ -209,14 +212,15 @@ final class FileTools {
         final String title = L.t("正在從 ") + dev + L.t(" 取回資料夾");
         final int[] doneFiles = {0};
         try {
-            FolderTransfer.Result r = FolderTransfer.fetch(cl, plan, TransferStore.inbox(), (name, i, n, d, t) -> {
+            final String where = TransferStore.relOf(destParent);
+            FolderTransfer.Result r = FolderTransfer.fetch(cl, plan, destParent, (name, i, n, d, t) -> {
                 doneFiles[0] = i - 1;
-                TransferNotify.progress(c, title + "（" + i + "/" + n + "）", L.t("存到：下載/PhoneAI/") + plan.name, name, d, t);
+                TransferNotify.progress(c, title + "（" + i + "/" + n + "）", L.t("存到：") + where + "/" + plan.name, name, d, t);
             });
             String what = new File(r.to).getName() + "（" + fileCount(r.files, r.bytes) + "）";
             TransferStore.log(c, L.t("取回資料夾 ") + what);
-            TransferNotify.finish(c, L.t("已存到 下載/PhoneAI/") + what);
-            return L.t("已存到 下載/PhoneAI/") + what;
+            TransferNotify.finish(c, L.t("已存到 ") + where + "/" + what);
+            return L.t("已存到 ") + where + "/" + what;
         } catch (TransferNotify.Paused pz) {
             String msg = L.t("已停下：資料夾不支援暫停後接著收，已收完的 ") + doneFiles[0] + L.t(" 個檔案有保留");
             TransferNotify.finish(c, msg);
@@ -359,8 +363,14 @@ final class FileTools {
         return rows(clientFor(c, p).find(q));
     }
 
-    /** 手動取回：從已配對的裝置取一個檔案到 下載/PhoneAI。 */
-    static String fetch(Context c, TransferStore.Peer p, String remotePath) throws Exception {
+    /** 手動取回：從已配對的裝置取一個檔案到收件匣。回傳存成的位置（相對於儲存空間根目錄）；停止或暫停回 null。 */
+    static String fetch(Context c, TransferStore.Peer p, String remotePath) throws Exception { return fetch(c, p, remotePath, null); }
+
+    /**
+     * 同上；destDir 不是 null（「每次都詢問」時使用者選的資料夾）就在收完後搬過去（同名用「名稱 (1)」）。
+     * 先收在收件匣，是因為沒收完的半成品與「繼續」都認收件匣。
+     */
+    static String fetch(Context c, TransferStore.Peer p, String remotePath, File destDir) throws Exception {
         String name = new File(remotePath.replace('\\', '/')).getName();
         TransferStore.inbox().mkdirs();
         purgeOldParts(TransferStore.inbox());
@@ -371,11 +381,17 @@ final class FileTools {
             TransferClient cl = clientFor(c, p);
             PendingTransfers.track(c, cl, PendingTransfers.entry("down", p, dest.getName(), "", remotePath, 0));
             trackedId[0] = cl.trackedId();
+            final String where = TransferStore.relOf(destDir == null ? TransferStore.inbox() : destDir);
             long n = cl.download(remotePath, dest, (d, t) -> TransferNotify.progress(c, L.t("正在從 ") + p.name + L.t(" 取回"),
-                    L.t("存到：下載/PhoneAI"), dest.getName(), d, t));
-            TransferStore.log(c, L.t("取回 ") + dest.getName() + "（" + TransferStore.size(n) + "）");
-            TransferNotify.finish(c, L.t("已存到 下載/PhoneAI/") + dest.getName() + "（" + TransferStore.size(n) + "）");
-            return dest.getName();
+                    L.t("存到：") + where, dest.getName(), d, t));
+            File got = dest;
+            if (destDir != null) {
+                try { got = SaveDest.moveInto(dest, destDir); }
+                catch (java.io.IOException mv) { TransferStore.log(c, L.t("搬不到選的資料夾，留在 ") + TransferStore.inboxLabel() + L.t("：") + mv.getMessage()); }
+            }
+            TransferStore.log(c, L.t("取回 ") + got.getName() + "（" + TransferStore.size(n) + "）");
+            TransferNotify.finish(c, L.t("已存到 ") + TransferStore.relOf(got) + "（" + TransferStore.size(n) + "）");
+            return TransferStore.relOf(got);
         } catch (TransferNotify.Stopped s) {
             TransferNotify.finish(c, L.t("已停止，未完成的檔案已刪除"));
             return null;
@@ -431,7 +447,7 @@ final class FileTools {
         }
         if (e.kind.equals("down")) {
             String saved = fetch(c, peer, e.remotePath);
-            return saved == null ? L.t("已停止") : L.t("已存到 下載/PhoneAI/") + saved;
+            return saved == null ? L.t("已停止") : L.t("已存到 ") + saved;
         }
         if (e.source.startsWith("content://")) {
             android.net.Uri u = android.net.Uri.parse(e.source);

@@ -132,6 +132,18 @@ public class TransferActivity extends Activity {
                 + (TransferService.lastError.isEmpty() ? "" : "\n" + L.t("原因：") + TransferService.lastError)));
         me.addView(Ui.button(this, L.t("改名稱"), v -> rename()));
 
+        LinearLayout inbox = Ui.card(this, box);   // 收檔位置：互傳自己的選項，跟開關、Tailscale 一樣放在這一頁
+        inbox.addView(Ui.body(this, L.t("收到的檔案放在：") + TransferStore.inboxLabel()));
+        com.google.android.material.button.MaterialButton change = Ui.tonal(this, L.t("變更資料夾"), v ->
+                FolderPicker.show(this, L.t("收到的檔案要放在哪？"), TransferStore.inbox(), dir -> {
+                    if (!TransferStore.setInbox(this, TransferStore.relOf(dir))) Toast.makeText(this, L.t("不能用這個資料夾"), Toast.LENGTH_SHORT).show();
+                    render();
+                }, null));
+        if (TransferStore.customInbox()) Ui.buttons(this, inbox, change, Ui.tonal(this, L.t("用預設資料夾"), v -> { TransferStore.setInbox(this, null); render(); }));
+        else inbox.addView(change);
+        inbox.addView(Ui.toggle(this, L.t("每次都詢問存放位置"), TransferStore.askDest(this), (v, on) -> TransferStore.setAskDest(this, on)));
+        inbox.addView(Ui.body(this, L.t("開著時：對方傳來的檔案或資料夾先收進上面的資料夾，收完再問你要存到哪（取消就留在原處）；自己取回時先選位置。")));
+
         LinearLayout pair = Ui.card(this, box);
         pair.addView(Ui.body(this, L.t("兩台都打開這一頁，在任一台按下面的按鈕，選對方即可配對。")));
         pair.addView(Ui.button(this, L.t("配對另一台"), v -> scanAndPair()));

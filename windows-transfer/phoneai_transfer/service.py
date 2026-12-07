@@ -4,7 +4,7 @@ import queue
 import threading
 import time
 
-from . import folder, net
+from . import folder, net, savedest
 from .store import Store
 
 
@@ -19,6 +19,7 @@ class Service:
         self.running = False
         self.last_error = ""
         self._stop = threading.Event()   # 使用者按「停止」：進行中的傳輸在下一次進度更新時中斷
+        self.asks = savedest.AskBatcher()   # 「每次都詢問」：對方傳來、還沒問過要存到哪的項目
 
     # ---- 停止 ----
     def request_stop(self):
@@ -126,7 +127,30 @@ class Service:
         self.store.log(text)
         self.events.put(("log", text))
 
+    def received(self, peer_id, path):
+        """伺服器收好一個檔案（或傳整個資料夾的頂層資料夾）：開了「每次都詢問」就記下來，收完一批再問要存到哪。"""
+        if self.store.ask_dest():
+            self.asks.add(peer_id, savedest.top_item(self.inbox(), path), time.time())
+
+    def due_asks(self):
+        """GUI 定時呼叫：回傳已經收完、該問存放位置的 [(裝置 id, [路徑])]。"""
+        return self.asks.due(time.time())
+
+    def save_to(self, paths, dest_dir):
+        """把收到的項目搬到 dest_dir（同名就「名稱 (1)」），回傳新路徑。找不到的（已被搬走或刪掉）略過。"""
+        out = []
+        for p in paths:
+            if not os.path.exists(p):
+                continue
+            new = savedest.move_into(p, dest_dir)
+            out.append(new)
+            if new != p:
+                self.store.log(f"已移到 {new}")
+        return out
+
     def progress(self, peer_id, to_peer, name, done, total):
+        if not to_peer:
+            self.asks.touch(peer_id, time.time())
         who = self._name(peer_id)
         title = f"正在傳給 {who}" if to_peer else f"正在收 {who} 傳來的檔案"
         self._tick(title, name, done, total)

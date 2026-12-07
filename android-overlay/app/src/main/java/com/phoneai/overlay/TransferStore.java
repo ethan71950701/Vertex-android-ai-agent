@@ -80,10 +80,50 @@ final class TransferStore {
         cfg(c).edit().putString("tr_name", n.isEmpty() ? Build.MODEL : n).apply();
     }
 
-    /** 開放與收件的位置：儲存空間根目錄（/sdcard）；收到的檔案放在 下載/PhoneAI。不包含 App 私有資料夾。 */
+    /** 開放與收件的位置：儲存空間根目錄（/sdcard）；收到的檔案預設放在 下載/PhoneAI，使用者可以改。不包含 App 私有資料夾。 */
     static File root() { return Environment.getExternalStorageDirectory(); }
 
-    static File inbox() { return new File(root(), "Download/PhoneAI"); }
+    static final String DEFAULT_INBOX = "Download/PhoneAI";
+    private static volatile String inboxRel = DEFAULT_INBOX;   // 相對於 root()；App 啟動時從設定讀（loadInbox），伺服器與取回都即時跟著用
+
+    /** 收到的檔案放在哪（使用者選過就用它，沒有就是 下載/PhoneAI）。 */
+    static File inbox() { return new File(root(), inboxRel); }
+
+    /** App 啟動時呼叫一次：讀使用者選的收件匣。 */
+    static void loadInbox(Context c) {
+        String r = SaveDest.cleanRel(cfg(c).getString("tr_inbox", ""));
+        inboxRel = r == null ? DEFAULT_INBOX : r;
+    }
+
+    static boolean customInbox() { return !DEFAULT_INBOX.equals(inboxRel); }
+
+    /** 顯示用的收件匣名稱：預設是「下載/PhoneAI」，自己選的就顯示路徑。 */
+    static String inboxLabel() { return customInbox() ? inboxRel : L.t("下載/PhoneAI"); }
+
+    /** 改收件匣（相對於儲存空間根目錄）；null 或空字串就回到預設。不能用的路徑回 false。 */
+    static boolean setInbox(Context c, String rel) {
+        if (rel == null || rel.trim().isEmpty()) {
+            cfg(c).edit().remove("tr_inbox").apply();
+            inboxRel = DEFAULT_INBOX;
+            return true;
+        }
+        String r = SaveDest.cleanRel(rel);
+        if (r == null) return false;
+        cfg(c).edit().putString("tr_inbox", r).apply();
+        inboxRel = r;
+        return true;
+    }
+
+    /** 「每次都詢問」：對方傳來的檔案或資料夾收好後，問要存到哪個資料夾（沒選就留在收件匣）；自己取回時先選位置。 */
+    static boolean askDest(Context c) { return cfg(c).getBoolean("tr_ask_dest", false); }
+
+    static void setAskDest(Context c, boolean on) { cfg(c).edit().putBoolean("tr_ask_dest", on).apply(); }
+
+    /** f 相對於儲存空間根目錄的路徑（顯示用）；不在根目錄底下就回完整路徑。 */
+    static String relOf(File f) {
+        String r = root().getAbsolutePath(), p = f.getAbsolutePath();
+        return p.startsWith(r + "/") ? p.substring(r.length() + 1) : p.equals(r) ? "/" : p;
+    }
 
     /** 需要「所有檔案存取」權限才能讀寫儲存空間裡別的 App 與使用者的檔案。 */
     static boolean hasAllFiles() { return Environment.isExternalStorageManager(); }

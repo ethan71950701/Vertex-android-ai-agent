@@ -1980,5 +1980,37 @@ final class LEn {
         m.put("（「%s」遠端叫的任務）", "(Task requested remotely by \"%s\") ");
         m.put("互傳檔案與遠端操作已開啟", "File transfer and remote control are on");
         m.put("已配對的電腦可以遠端操作這支手機；到「設定 → 執行任務時」可以關閉", "Paired computers can control this phone; turn it off in Settings → While a task runs");
+        m.put("」到這支手機的「", "\" to this phone's ");
+        m.put("」（含子資料夾）到這支手機的「", "\" (with subfolders) to this phone's ");
+        m.put("」（含子資料夾）：要存到哪？", "\" (with subfolders): where should it go?");
+        m.put("」：要存到哪？", "\": where should it go?");
+        m.put("」？\n", "?\n");
+        m.put("取回到哪？\n", "Fetch to where?\n");
+        m.put("取回到這支手機的「", "Fetch to this phone's ");
+        m.put("把整個資料夾（含子資料夾）取回到哪？\n", "Fetch the whole folder (with subfolders) to where?\n");
+        m.put("把整個資料夾（含子資料夾）取回到這支手機的「", "Get the whole folder (with subfolders) to this phone's ");
+        m.put("存到：", "Saving to: ");
+        m.put("已存到 ", "Saved to ");
+        m.put("搬不到選的資料夾，留在 ", "Couldn't move it to the chosen folder; it stays in ");
+        m.put("儲存空間", "Storage");
+        m.put("存到這裡", "Save here");
+        m.put("建立", "Create");
+        m.put("新資料夾", "New folder");
+        m.put("新資料夾名稱", "New folder name");
+        m.put("無法建立這個資料夾", "Can't create this folder");
+        m.put(" 傳來 ", " sent ");
+        m.put(" 等 ", " and ");
+        m.put("已移到 ", "Moved to ");
+        m.put("有些沒搬過去（留在 ", "Some items weren't moved (they stay in ");
+        m.put("沒辦法跳出「要存到哪」：檔案留在 ", "Couldn't show \"where to save\"; the files stay in ");
+        m.put("：要存到哪？", ": where should it go?");
+        m.put("不能用這個資料夾", "This folder can't be used");
+        m.put("收到的檔案放在：", "Received files go to: ");
+        m.put("收到的檔案要放在哪？", "Where should received files go?");
+        m.put("每次都詢問存放位置", "Ask where to save every time");
+        m.put("用預設資料夾", "Use default folder");
+        m.put("變更資料夾", "Change folder");
+        m.put("開著時：對方傳來的檔案或資料夾先收進上面的資料夾，收完再問你要存到哪（取消就留在原處）；自己取回時先選位置。", "When on: files or folders sent to this phone are received into the folder above first, then you're asked where to save them (cancel keeps them there); when you fetch something, you pick the folder first.");
+        m.put("下載/PhoneAI", "Download/PhoneAI");
     }
 }

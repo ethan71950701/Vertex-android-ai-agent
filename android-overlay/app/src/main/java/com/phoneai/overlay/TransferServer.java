@@ -48,6 +48,9 @@ final class TransferServer {
         String pairState(String peerId);
         /** 記錄與通知：kind = get／put／list／find；what = 路徑或名稱；size = 位元組數（沒有就 0）。 */
         void event(String peerId, String kind, String what, long size);
+
+        /** 收好一個檔案（或一批打包的檔案、傳整個資料夾時新建的頂層資料夾）：實際存在哪裡。「每次都詢問」用它決定要問哪些項目。 */
+        default void received(String peerId, File f) { }
         /** 已驗證的對方每次連上都會帶它現在的名稱；存下來，改名後不用重新配對。 */
         void peerName(String peerId, String name);
         /** 傳輸進度：toPeer = 我們送給對方（對方取檔），否則是對方送來給我們。 */
@@ -346,6 +349,7 @@ final class TransferServer {
                 case "/v1/mkdir": {   // 傳整個資料夾：先在收件匣建好資料夾（含空資料夾），檔案再用 /v1/put 帶 dir 放進去
                     String made = makeInboxDir(params.get("dir"), "1".equals(params.get("fresh")));
                     if (made == null) { reply(out, 400, "bad dir"); return; }
+                    if ("1".equals(params.get("fresh"))) host.received(au.peer, new File(host.inbox(), made));   // 新的頂層資料夾：之後的檔案都在它底下
                     sendText(out, au, "ok\t" + made);
                     break;
                 }
@@ -616,6 +620,7 @@ final class TransferServer {
                 if (resumable) COMPLETED.put(au.peer + "|" + fpParam, new Done(savedName(sub, dest), total, finalSha, System.currentTimeMillis()));
             }
             host.event(au.peer, "put", rel(dest), total - offset);
+            host.received(au.peer, dest);
             sendText(out, au, "saved\t" + savedName(sub, dest) + "\t" + total + "\t" + finalSha);
         } catch (Aborted a) {   // 這一端的使用者按了停止／暫停：明確回覆（對方才不會當成斷線一直重試）；停止就把半成品刪掉
             keepPart = a.keepPartial;
@@ -732,6 +737,7 @@ final class TransferServer {
                 files++;
             }
             host.event(au.peer, "put", rel(top) + "/ (" + files + ")", total);
+            host.received(au.peer, top);
             sendText(out, au, "saved\t" + files + "\t" + total);
         } catch (Aborted a) {
             try { reply(out, 499, a.getMessage()); } catch (IOException ignored) { }

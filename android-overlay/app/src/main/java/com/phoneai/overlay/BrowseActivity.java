@@ -316,31 +316,30 @@ public class BrowseActivity extends Activity {
         return getResources().getDrawable(tv.resourceId, getTheme());
     }
 
-    /** 整個資料夾（連子資料夾）接收到 下載/PhoneAI，保留目錄結構。 */
+    /** 整個資料夾（連子資料夾）接收到收件匣（或「每次都詢問」時選的資料夾），保留目錄結構。 */
     private void confirmReceiveFolder(String remote) {
         String name = FolderTransfer.cleanName(remote);
-        new MaterialAlertDialogBuilder(this).setMessage(L.t("接收整個資料夾「") + (name == null ? remote : name) + L.t("」（含子資料夾）到這支手機的「下載/PhoneAI」？"))
-                .setPositiveButton(L.t("接收"), (d, w) -> new Thread(() -> {
-                    try {
-                        String r = FileTools.fetchFolder(this, peer, remote);
-                        ui.post(() -> Toast.makeText(this, r, Toast.LENGTH_LONG).show());
-                    } catch (Exception e) {
-                        ui.post(() -> Toast.makeText(this, L.t("接收失敗：") + e.getMessage(), Toast.LENGTH_LONG).show());
-                    }
-                }).start())
-                .setNegativeButton(L.t("取消"), null).show();
+        String n = name == null ? remote : name;
+        FolderPicker.forFetch(this, L.t("接收整個資料夾「") + n + L.t("」（含子資料夾）：要存到哪？"),
+                L.t("接收整個資料夾「") + n + L.t("」（含子資料夾）到這支手機的「") + TransferStore.inboxLabel() + L.t("」？"), L.t("接收"), dest -> new Thread(() -> {
+            try {
+                String r = FileTools.fetchFolder(this, peer, remote, dest);
+                ui.post(() -> Toast.makeText(this, r, Toast.LENGTH_LONG).show());
+            } catch (Exception e) {
+                ui.post(() -> Toast.makeText(this, L.t("接收失敗：") + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start());
     }
 
     private void confirmReceive(String remote, String name) {
-        new MaterialAlertDialogBuilder(this).setMessage(L.t("接收「") + name + L.t("」到這支手機的「下載/PhoneAI」？"))
-                .setPositiveButton(L.t("接收"), (d, w) -> new Thread(() -> {
-                    try {
-                        String saved = FileTools.fetch(this, peer, remote);
-                        if (saved != null) ui.post(() -> Toast.makeText(this, L.t("已接收：") + saved, Toast.LENGTH_LONG).show());
-                    } catch (Exception e) {
-                        ui.post(() -> Toast.makeText(this, L.t("接收失敗：") + e.getMessage(), Toast.LENGTH_LONG).show());
-                    }
-                }).start())
-                .setNegativeButton(L.t("取消"), null).show();
+        FolderPicker.forFetch(this, L.t("接收「") + name + L.t("」：要存到哪？"),
+                L.t("接收「") + name + L.t("」到這支手機的「") + TransferStore.inboxLabel() + L.t("」？"), L.t("接收"), dest -> new Thread(() -> {
+            try {
+                String saved = FileTools.fetch(this, peer, remote, dest);
+                if (saved != null) ui.post(() -> Toast.makeText(this, L.t("已接收：") + saved, Toast.LENGTH_LONG).show());
+            } catch (Exception e) {
+                ui.post(() -> Toast.makeText(this, L.t("接收失敗：") + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start());
     }
 }

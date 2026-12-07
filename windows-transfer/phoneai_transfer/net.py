@@ -414,6 +414,10 @@ class Server:
     def stop(self):
         self.running = False
         if self._sock:
+            try:   # 先 shutdown 叫醒卡在 accept() 的執行緒：只 close 的話，Linux 上它會一直卡著，檔案代號被新的伺服器重用時還會搶走新伺服器的連線
+                self._sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
             try:
                 self._sock.close()
             except OSError:
@@ -506,6 +510,8 @@ class Server:
             if made is None:
                 self._reply(conn, 400, "bad dir")
             else:
+                if params.get("fresh") == "1":
+                    self._received(peer_id, os.path.join(self.host.inbox(), made))   # 新的頂層資料夾：之後的檔案都在它底下
                 self._send_text(conn, key, nonce, "ok\t" + made)
         elif path == "/v1/pack":   # 傳整個資料夾：把資料夾裡的小檔案串成一條連線送出
             d = _resolve(params.get("path", ""))
@@ -671,7 +677,17 @@ class Server:
             self._reply(conn, 500, str(e))
             return
         self.host.event(peer_id, "put", os.path.join(inbox, *top_rel.split("/")) + f" ({files})", total)
+        self._received(peer_id, os.path.join(inbox, *top_rel.split("/")))
         self._send_text(conn, key, nonce, f"saved\t{files}\t{total}")
+
+    def _received(self, peer_id, path):
+        """收好一個檔案（或一批打包的檔案）：告訴 host 實際存在哪（「每次都詢問」要用）。舊的 host 沒有這個方法就略過。"""
+        cb = getattr(self.host, "received", None)
+        if cb:
+            try:
+                cb(peer_id, path)
+            except Exception:
+                pass
 
     def _mkdir(self, d, fresh):
         """在收件匣建資料夾，回傳建好的相對路徑（/ 分隔，名稱已換成 Windows 能用的）；不合法回 None。
@@ -740,6 +756,7 @@ class Server:
                 pass
             raise
         self.host.event(peer_id, "put", dest, total)
+        self._received(peer_id, dest)
         saved = (rel_dir + "/" if rel_dir else "") + os.path.basename(dest)
         self._send_text(conn, key, nonce, f"saved\t{saved}\t{total}")
 

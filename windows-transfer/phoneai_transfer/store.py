@@ -80,9 +80,35 @@ class Store:
             self._cfg["autostart_default_done"] = True
             self._save()
 
-    def inbox(self):
-        """收到的檔案放在「下載\\PhoneAI」（跟手機一樣）。"""
+    def default_inbox(self):
+        """預設收件匣：「下載\\PhoneAI」（跟手機一樣）。"""
         return self._inbox or os.path.join(os.path.expanduser("~"), "Downloads", "PhoneAI")
+
+    def inbox(self):
+        """收到的檔案放在哪：使用者選過資料夾就用它，沒有就是預設的「下載\\PhoneAI」。"""
+        return self._cfg.get("inbox") or self.default_inbox()
+
+    def custom_inbox(self):
+        """使用者自己選的收件匣；沒選過回 None。"""
+        return self._cfg.get("inbox") or None
+
+    def set_inbox(self, path):
+        """改收件匣；path 是 None 或空字串就回到預設。"""
+        with self._lock:
+            if path:
+                self._cfg["inbox"] = os.path.abspath(path)
+            else:
+                self._cfg.pop("inbox", None)
+            self._save()
+
+    def ask_dest(self):
+        """「每次都詢問」：收到檔案或資料夾後問要存到哪個資料夾（沒回答就留在收件匣）。"""
+        return bool(self._cfg.get("ask_dest", False))
+
+    def set_ask_dest(self, on):
+        with self._lock:
+            self._cfg["ask_dest"] = bool(on)
+            self._save()
 
     # ---- 已配對的裝置 ----
     def peers(self):

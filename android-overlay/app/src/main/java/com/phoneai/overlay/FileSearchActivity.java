@@ -156,16 +156,15 @@ public class FileSearchActivity extends Activity {
     /** 點資料夾：本機的要選傳給哪一台；裝置上的就整個取回來。 */
     private void folderActionFor(final String path, final TransferStore.Peer peer) {
         if (peer != null) {
-            new MaterialAlertDialogBuilder(this).setMessage(L.t("把整個資料夾（含子資料夾）取回到這支手機的「下載/PhoneAI」？\n") + path)
-                    .setPositiveButton(L.t("取回"), (d, w) -> new Thread(() -> {
-                        try {
-                            String r = FileTools.fetchFolder(this, peer, path);
-                            ui.post(() -> Toast.makeText(this, r, Toast.LENGTH_LONG).show());
-                        } catch (Exception e) {
-                            ui.post(() -> Toast.makeText(this, L.t("取回失敗：") + e.getMessage(), Toast.LENGTH_LONG).show());
-                        }
-                    }).start())
-                    .setNegativeButton(L.t("取消"), null).show();
+            FolderPicker.forFetch(this, L.t("把整個資料夾（含子資料夾）取回到哪？\n") + path,
+                    L.t("把整個資料夾（含子資料夾）取回到這支手機的「") + TransferStore.inboxLabel() + L.t("」？\n") + path, L.t("取回"), dest -> new Thread(() -> {
+                try {
+                    String r = FileTools.fetchFolder(this, peer, path, dest);
+                    ui.post(() -> Toast.makeText(this, r, Toast.LENGTH_LONG).show());
+                } catch (Exception e) {
+                    ui.post(() -> Toast.makeText(this, L.t("取回失敗：") + e.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            }).start());
             return;
         }
         List<TransferStore.Peer> peers = TransferStore.peers(this);
@@ -191,16 +190,15 @@ public class FileSearchActivity extends Activity {
     /** 點結果：本機的檔案要選傳給哪一台；裝置上的檔案就取回來。 */
     private void actionFor(final String path, final TransferStore.Peer peer) {
         if (peer != null) {
-            new MaterialAlertDialogBuilder(this).setMessage(L.t("取回到這支手機的「下載/PhoneAI」？\n") + path)
-                    .setPositiveButton(L.t("取回"), (d, w) -> new Thread(() -> {
-                        try {
-                            String name = FileTools.fetch(this, peer, path);
-                            if (name != null) ui.post(() -> Toast.makeText(this, L.t("已取回：") + name, Toast.LENGTH_LONG).show());
-                        } catch (Exception e) {
-                            ui.post(() -> Toast.makeText(this, L.t("取回失敗：") + e.getMessage(), Toast.LENGTH_LONG).show());
-                        }
-                    }).start())
-                    .setNegativeButton(L.t("取消"), null).show();
+            FolderPicker.forFetch(this, L.t("取回到哪？\n") + path,
+                    L.t("取回到這支手機的「") + TransferStore.inboxLabel() + L.t("」？\n") + path, L.t("取回"), dest -> new Thread(() -> {
+                try {
+                    String name = FileTools.fetch(this, peer, path, dest);
+                    if (name != null) ui.post(() -> Toast.makeText(this, L.t("已取回：") + name, Toast.LENGTH_LONG).show());
+                } catch (Exception e) {
+                    ui.post(() -> Toast.makeText(this, L.t("取回失敗：") + e.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            }).start());
             return;
         }
         List<TransferStore.Peer> peers = TransferStore.peers(this);

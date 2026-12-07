@@ -248,6 +248,14 @@
             android:excludeFromRecents="true"
             android:theme="@style/ConfirmTheme" />
 
+        <!-- 互傳「每次都詢問」：收好後問要存到哪個資料夾 -->
+        <activity
+            android:name=".SaveAsActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:theme="@style/ConfirmTheme" />
+
         <!-- 【實驗】直接顯示背景螢幕（不經影片壓縮）；用 su -c "am start -n com.phoneai.overlay/.DirectTestActivity" 開 -->
         <activity
             android:name=".DirectTestActivity"

@@ -33,6 +33,10 @@ public class TransferService extends Service {
     static volatile Pending pending;
     static volatile boolean running;
     static volatile String lastError = "";
+    /** 「每次都詢問」：對方傳來、收好了但還沒問過要存到哪的項目（同一台的一批收完才問一次）。 */
+    static final SaveDest.AskBatcher ASKS = new SaveDest.AskBatcher(SaveDest.QUIET_MS);
+    private static final android.os.Handler MAIN = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static final java.util.concurrent.atomic.AtomicBoolean ASK_SCHEDULED = new java.util.concurrent.atomic.AtomicBoolean();
 
     private android.net.wifi.WifiManager.MulticastLock mlock;
     private TransferServer server;
@@ -206,7 +210,10 @@ public class TransferService extends Service {
                 String who = TransferStore.nameOf(c, peerId);
                 try {
                     if (toPeer) TransferNotify.progress(c, L.t("正在傳給 ") + who, L.t("傳到：") + who, name, done, total);
-                    else TransferNotify.progress(c, L.t("正在收 ") + who + L.t(" 傳來的檔案"), L.t("存到：下載/PhoneAI"), name, done, total);
+                    else {
+                        ASKS.touch(peerId, System.currentTimeMillis());
+                        TransferNotify.progress(c, L.t("正在收 ") + who + L.t(" 傳來的檔案"), L.t("存到：") + TransferStore.inboxLabel(), name, done, total);
+                    }
                 } catch (TransferNotify.Stopped s) {
                     if (!toPeer) throw new TransferServer.Aborted(false);   // 收檔時被按停止：告訴對方，並刪掉半成品
                     throw s;
@@ -214,6 +221,13 @@ public class TransferService extends Service {
                     if (!toPeer) throw new TransferServer.Aborted(true);
                     throw pz;
                 }
+            }
+
+            @Override
+            public void received(String peerId, File f) {
+                if (!TransferStore.askDest(c)) return;
+                ASKS.add(peerId, SaveDest.topItem(TransferStore.inbox(), f), System.currentTimeMillis());
+                scheduleAsk(c);
             }
 
             @Override
@@ -275,6 +289,17 @@ public class TransferService extends Service {
             TransferStore.log(c, L.t("互傳檔案伺服器啟動失敗：") + e);
             stopSelf();
         }
+    }
+
+    /** 等這一批收完（一段時間沒有新的收檔動靜）再問要存到哪；還在收就晚一點再看。 */
+    static void scheduleAsk(Context c) {
+        if (!ASK_SCHEDULED.compareAndSet(false, true)) return;   // 已經排了一次檢查：不要每收一個檔案就多排一條
+        MAIN.postDelayed(() -> {
+            ASK_SCHEDULED.set(false);
+            for (java.util.Map.Entry<String, java.util.List<File>> e : ASKS.due(System.currentTimeMillis()).entrySet())
+                SaveAsActivity.ask(c, TransferStore.nameOf(c, e.getKey()), e.getValue());
+            if (ASKS.pending()) scheduleAsk(c);
+        }, SaveDest.QUIET_MS + 300);
     }
 
     /** 記錄並發通知：每次有檔案被取走或收到，使用者都看得到。 */
