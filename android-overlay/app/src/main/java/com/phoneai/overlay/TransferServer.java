@@ -344,6 +344,17 @@ final class TransferServer {
                     sendText(out, au, "ok\t" + made);
                     break;
                 }
+                case "/v1/pack": {   // 傳整個資料夾（很多小檔案）：把資料夾裡的小檔案串成一條連線送出
+                    File d = resolve(params.get("path"));
+                    if (!d.isDirectory()) { reply(out, 404, "not a dir"); return; }
+                    long max = 4L * 1024 * 1024;
+                    try { max = Long.parseLong(params.get("max")); } catch (Exception ignored) { }
+                    try { sendPack(out, au, d, max); } finally { host.transferEnded(); }
+                    break;
+                }
+                case "/v1/packput":
+                    try { receivePack(in, out, au, params.get("dir"), params.get("size")); } finally { host.transferEnded(); }
+                    break;
                 case "/v1/put":
                     try { receive(in, out, au, params.get("name"), params.get("size"), params.get("fp"), params.get("offset"), params.get("dir")); } finally { host.transferEnded(); }
                     break;
@@ -593,6 +604,119 @@ final class TransferServer {
             if (tmp != null && !keepPart) tmp.delete();   // 不能續傳的失敗：未完成的檔案刪掉
             RESERVER.release(toReceive);
             if (activeKey != null) ACTIVE_PARTS.remove(activeKey);
+        }
+    }
+
+    // ---------- 打包傳送（資料夾裡的小檔案串成一條連線，省掉每個檔案各連一次線） ----------
+    // 串流格式（整段用 TransferCrypto 加密）：重複「1｜名稱長度(int)｜名稱(UTF-8，相對路徑用 /)｜大小(long)｜內容」，最後一個位元組 0 結束。
+
+    /** 送出 d 底下所有小於 max 位元組的檔案（不跟符號連結，最多 FolderTransfer.MAX_DEPTH 層、MAX_ITEMS 個）。 */
+    private void sendPack(OutputStream out, Auth au, File d, long max) throws IOException {
+        out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n" + au.dkHeader() + "Connection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+        try (TransferCrypto.SealedOut so = new TransferCrypto.SealedOut(out, au.respKey())) {
+            java.io.DataOutputStream dos = new java.io.DataOutputStream(so);
+            int[] count = {0};
+            packWalk(dos, au, d, "", 0, max, count);
+            dos.writeByte(0);
+            dos.flush();
+        }
+        out.flush();
+        host.event(au.peer, "get", rel(d) + "/", 0);
+    }
+
+    private void packWalk(java.io.DataOutputStream dos, Auth au, File dir, String prefix, int depth, long max, int[] count) throws IOException {
+        File[] kids = dir.listFiles();
+        if (kids == null) return;
+        Arrays.sort(kids, (x, y) -> x.getName().compareToIgnoreCase(y.getName()));
+        List<File> subs = new ArrayList<>();
+        byte[] buf = new byte[32 * 1024];
+        for (File k : kids) {
+            java.nio.file.attribute.BasicFileAttributes a;
+            try {
+                a = java.nio.file.Files.readAttributes(k.toPath(), java.nio.file.attribute.BasicFileAttributes.class, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            } catch (IOException | RuntimeException e) {
+                continue;
+            }
+            if (a.isSymbolicLink() || !FolderTransfer.safeName(k.getName())) continue;
+            if (a.isDirectory()) { if (depth + 1 <= FolderTransfer.MAX_DEPTH) subs.add(k); continue; }
+            if (!a.isRegularFile() || a.size() >= max || ++count[0] > FolderTransfer.MAX_ITEMS) continue;
+            long size = a.size();
+            byte[] nm = (prefix + k.getName()).getBytes(StandardCharsets.UTF_8);
+            dos.writeByte(1);
+            dos.writeInt(nm.length);
+            dos.write(nm);
+            dos.writeLong(size);
+            try (InputStream fin = new FileInputStream(k)) {
+                long left = size;
+                while (left > 0) {
+                    int n = fin.read(buf, 0, (int) Math.min(buf.length, left));
+                    if (n < 0) throw new IOException("file shrank while packing: " + k.getName());   // 少寫會讓對方整串錯位：寧可整條中斷
+                    dos.write(buf, 0, n);
+                    left -= n;
+                }
+            }
+            host.progress(au.peer, true, k.getName(), size, size);
+        }
+        for (File sd : subs) packWalk(dos, au, sd, prefix + sd.getName() + "/", depth + 1, max, count);
+    }
+
+    /** 收一批打包的小檔案，放進收件匣裡已經用 /v1/mkdir 建好的資料夾 dir（每個子資料夾也要先建好）。 */
+    private void receivePack(InputStream in, OutputStream out, Auth au, String dirParam, String size) throws IOException {
+        long expect;
+        try { expect = Long.parseLong(size == null ? "" : size.trim()); } catch (Exception e) { expect = -1; }
+        if (expect < 0) { reply(out, 411, "size required"); return; }
+        if (expect > MAX_UPLOAD_BYTES) { reply(out, 413, "too large"); return; }
+        File inbox = host.inbox();
+        if (!inbox.isDirectory() || !insideRoot(host.root(), inbox)) { reply(out, 500, "no inbox"); return; }
+        File top = dirParam == null || dirParam.isEmpty() ? null : FolderTransfer.inboxSubdir(inbox, dirParam);
+        if (top == null || !top.isDirectory()) { reply(out, 400, "bad dir"); return; }
+        if (!RESERVER.tryReserve(inbox.getUsableSpace(), expect, KEEP_FREE_BYTES)) { reply(out, 507, "not enough space"); return; }
+        File tmp = null;
+        long total = 0;
+        int files = 0;
+        try (InputStream body = new TransferCrypto.OpenedIn(in, TransferCrypto.encKey(au.key, au.nonce))) {
+            java.io.DataInputStream dis = new java.io.DataInputStream(body);
+            byte[] buf = new byte[32 * 1024];
+            while (dis.readUnsignedByte() == 1) {
+                int len = dis.readInt();
+                if (len <= 0 || len > 4096) throw new IOException("bad name length");
+                byte[] nb = new byte[len];
+                dis.readFully(nb);
+                long fsize = dis.readLong();
+                if (fsize < 0 || total + fsize > expect) throw new IOException("pack larger than declared");
+                String relName = new String(nb, StandardCharsets.UTF_8);
+                int slash = relName.lastIndexOf('/');
+                String base = relName.substring(slash + 1), parent = slash < 0 ? "" : relName.substring(0, slash);
+                File dest = FolderTransfer.safeName(base) ? FolderTransfer.inboxSubdir(inbox, dirParam + (parent.isEmpty() ? "" : "/" + parent)) : null;
+                if (dest == null || !dest.isDirectory()) throw new IOException("bad path in pack");
+                tmp = new File(dest, "." + java.util.UUID.randomUUID() + ".part");
+                try (FileOutputStream fo = new FileOutputStream(tmp)) {
+                    long left = fsize;
+                    while (left > 0) {
+                        int n = dis.read(buf, 0, (int) Math.min(buf.length, left));
+                        if (n < 0) throw new IOException("pack truncated");
+                        fo.write(buf, 0, n);
+                        left -= n;
+                        total += n;
+                        host.progress(au.peer, false, base, total, expect);
+                    }
+                }
+                synchronized (RENAME_LOCK) {
+                    if (!tmp.renameTo(unique(dest, base))) throw new IOException("rename failed");
+                }
+                tmp = null;
+                files++;
+            }
+            host.event(au.peer, "put", rel(top) + "/ (" + files + ")", total);
+            sendText(out, au, "saved\t" + files + "\t" + total);
+        } catch (Aborted a) {
+            try { reply(out, 499, a.getMessage()); } catch (IOException ignored) { }
+        } catch (IOException e) {
+            host.serverError(au.peer, L.t("收資料夾時出錯：") + e.getMessage());
+            try { reply(out, 500, String.valueOf(e.getMessage())); } catch (IOException ignored) { }
+        } finally {
+            if (tmp != null) tmp.delete();
+            RESERVER.release(expect);
         }
     }
 

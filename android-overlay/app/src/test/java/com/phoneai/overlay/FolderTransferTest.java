@@ -191,4 +191,34 @@ public class FolderTransferTest {
         assertEquals("ok/x.txt", client.putTo(new java.io.ByteArrayInputStream("x".getBytes()), 1, "../x.txt", top, false, null));
         assertTrue("檔名只取最後一段", new File(inbox, "ok/x.txt").isFile());
     }
+
+    @Test
+    public void packRejectsTraversalAndPutsSmallFilesInPlace() throws Exception {
+        String top = client.mkdir("pk", true);
+        client.mkdir(top + "/d", false);
+        java.util.List<TransferClient.PackItem> ok = new ArrayList<>();
+        ok.add(new TransferClient.PackItem("a.txt", 3, () -> new java.io.ByteArrayInputStream("abc".getBytes())));
+        ok.add(new TransferClient.PackItem("d/b.txt", 2, () -> new java.io.ByteArrayInputStream("hi".getBytes())));
+        assertEquals(2, client.putPack(top, ok, 5, null));
+        assertEquals("abc", new String(Files.readAllBytes(new File(inbox, "pk/a.txt").toPath())));
+        assertEquals("hi", new String(Files.readAllBytes(new File(inbox, "pk/d/b.txt").toPath())));
+        for (String bad : new String[]{"../evil.txt", "d/../../evil.txt", "nodir/x.txt"}) {
+            java.util.List<TransferClient.PackItem> b = new ArrayList<>();
+            b.add(new TransferClient.PackItem(bad, 1, () -> new java.io.ByteArrayInputStream("x".getBytes())));
+            try {
+                client.putPack(top, b, 1, null);
+                fail("應該拒絕：" + bad);
+            } catch (IOException e) {
+                assertTrue(e.getMessage(), e.getMessage().startsWith("500"));
+            }
+        }
+        assertFalse(new File(inbox, "evil.txt").exists());
+        assertFalse(new File(inbox, "pk/evil.txt").exists());
+        try {
+            client.putPack("../x", new ArrayList<>(), 0, null);
+            fail("dir 不能跳出收件匣");
+        } catch (IOException e) {
+            assertTrue(e.getMessage(), e.getMessage().startsWith("400"));
+        }
+    }
 }

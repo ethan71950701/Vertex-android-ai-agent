@@ -1,6 +1,7 @@
 package com.phoneai.overlay;
 
 import java.io.File;
+import java.io.OutputStream;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -17,6 +18,8 @@ import java.util.List;
  * 送出（我 → 對方的收件匣）：先 /v1/mkdir?fresh=1 在對方收件匣開一個不重名的頂層資料夾（同名已存在就變「名稱 (1)」），
  * 再為每個子資料夾（含空資料夾）呼叫 /v1/mkdir，每個檔案用 /v1/put 帶 dir＝它所在的子資料夾。舊版對方沒有 /v1/mkdir（回 404），直接說要先更新，不會把檔案全攤平在收件匣。
  * 取回（對方 → 我的 下載/PhoneAI）：用 /v1/list 分頁一層一層列出來，再逐檔 /v1/file；只用到舊端點，所以舊版手機與電腦版也能取。
+ * 速度：小檔案（&lt; RESUMABLE_MIN）每個各連一次線會很慢，所以串成一條連線一批一批送／收（/v1/packput、/v1/pack：同樣加密，邊讀邊寫，不產生暫存的 zip 檔、不多佔空間、不用壓縮——
+ * 照片影片本來就壓過）；大檔案仍單獨傳（可續傳、有整檔校驗）。對方是舊版（沒有打包端點）就自動改回逐檔。
  * 路徑安全：對方給的名稱一律只取最後一段，去掉 .、..、斜線、控制字元，再確認真實路徑沒有跑出目的資料夾；伺服器那邊（inboxSubdir）也一樣檢查。
  */
 final class FolderTransfer {
@@ -38,6 +41,7 @@ final class FolderTransfer {
 
     static final class Plan {
         String name = "";                          // 頂層資料夾的名稱
+        String src = "";                           // 對方那邊的資料夾路徑（取回用）
         final List<Item> items = new ArrayList<>(); // 父資料夾一定排在它裡面的東西前面
         long bytes;
         int files, dirs;
@@ -171,6 +175,7 @@ final class FolderTransfer {
         if (name == null) throw new IOException("這個資料夾不能整個取回：" + remoteDir);
         Plan p = new Plan();
         p.name = name;
+        p.src = remoteDir;
         walkRemote(p, src, remoteDir, "", 0);
         return p;
     }
@@ -210,6 +215,9 @@ final class FolderTransfer {
         long bytes;
     }
 
+    static final int PACK_MAX_FILES = 2000;                 // 一批最多幾個小檔案
+    static final long PACK_MAX_BYTES = 64L * 1024 * 1024;   // 一批最多多少位元組（斷線最多重來這麼多）
+
     private static String dirOf(String rel) {
         int s = rel.lastIndexOf('/');
         return s < 0 ? "" : rel.substring(0, s);
@@ -217,7 +225,10 @@ final class FolderTransfer {
 
     private static String baseOf(String rel) { return rel.substring(rel.lastIndexOf('/') + 1); }
 
-    /** 把本機資料夾整個送到對方的收件匣。 */
+    /**
+     * 把本機資料夾整個送到對方的收件匣。小檔案（&lt; RESUMABLE_MIN）串成一條連線一批一批送（每個檔案各連一次線會很慢），
+     * 大檔案照舊單獨送（可續傳）。對方是舊版（沒有打包端點）就全部改回逐檔送。
+     */
     static Result send(TransferClient cl, Plan plan, Tick tick) throws IOException {
         long[] v = cl.space();
         if (v != null) {   // 先一次看完：最大的那個檔案對方收不收、全部加起來放不放得下（不要傳到一半才發現）
@@ -229,22 +240,53 @@ final class FolderTransfer {
         }
         Result res = new Result();
         String want = plan.name.replaceFirst("^\\.+", "");   // 對方收件匣的頂層不收「.」開頭的名稱（那是半成品用的）
-        String top = cl.mkdir(want.isEmpty() ? "folder" : want, true);
+        final String top = cl.mkdir(want.isEmpty() ? "folder" : want, true);
         res.to = top;
+        for (Item it : plan.items) if (it.dir) { cl.mkdir(top + "/" + it.rel, false); res.dirs++; }   // 空資料夾也要建；先全部建好，檔案才有地方放
         final long[] before = {0};
-        int index = 0;
-        for (Item it : plan.items) {
-            if (it.dir) {
-                cl.mkdir(top + "/" + it.rel, false);   // 空資料夾也要建
-                res.dirs++;
-                continue;
+        final int[] index = {0};
+        List<Item> small = new ArrayList<>(), big = new ArrayList<>();
+        for (Item it : plan.items) if (!it.dir) (it.size < RESUMABLE_MIN ? small : big).add(it);
+        boolean packOk = true;
+        for (int i = 0; i < small.size() && packOk; ) {   // 一批一批打包送
+            List<TransferClient.PackItem> batch = new ArrayList<>();
+            long bytes = 0;
+            int from = i;
+            while (i < small.size() && batch.size() < PACK_MAX_FILES && (batch.isEmpty() || bytes + small.get(i).size <= PACK_MAX_BYTES)) {
+                final File f = new File(small.get(i).src);
+                batch.add(new TransferClient.PackItem(small.get(i).rel, small.get(i).size, () -> new FileInputStream(f)));
+                bytes += small.get(i).size;
+                i++;
             }
-            index++;
-            final int idx = index;
+            final int base = index[0], first = from;
+            final long b0 = before[0];
+            final int[] cursor = {first};
+            try {
+                cl.putPack(top, batch, bytes, (rel, d) -> {
+                    while (cursor[0] < small.size() - 1 && !small.get(cursor[0]).rel.equals(rel)) cursor[0]++;   // 檔案是依序送的，游標只往前
+                    if (tick != null) tick.on(rel, base + (cursor[0] - first) + 1, plan.files, b0 + d, plan.bytes);
+                });
+            } catch (IOException e) {
+                if (!FolderTransfer.OLD_PEER.equals(e.getMessage()) || res.files > 0) throw e;
+                packOk = false;
+                i = 0;   // 對方是舊版：全部逐檔送（第一批就被拒絕，什麼都還沒送出）
+                break;
+            }
+            index[0] += batch.size();
+            before[0] += bytes;
+            res.files += batch.size();
+            res.bytes += bytes;
+        }
+        List<Item> single = new ArrayList<>(big);
+        if (!packOk) single.addAll(0, small);
+        for (Item it : single) {
+            index[0]++;
+            final int idx = index[0];
             final String name = baseOf(it.rel), dir = top + (dirOf(it.rel).isEmpty() ? "" : "/" + dirOf(it.rel));
             final File f = new File(it.src);
-            if (tick != null) tick.on(it.rel, idx, plan.files, before[0], plan.bytes);   // 檔案開始（0 位元組的檔案也會有一次，按停止才停得下來）
-            TransferClient.Progress cb = (d, t) -> { if (tick != null) tick.on(it.rel, idx, plan.files, before[0] + d, plan.bytes); };
+            if (tick != null) tick.on(it.rel, idx, plan.files, before[0], plan.bytes);
+            final long b0 = before[0];
+            TransferClient.Progress cb = (d, t) -> { if (tick != null) tick.on(it.rel, idx, plan.files, b0 + d, plan.bytes); };
             if (it.size >= RESUMABLE_MIN) cl.putResumable(() -> new FileInputStream(f), f.length(), name, dir, cb);
             else cl.putTo(new FileInputStream(f), f.length(), name, dir, false, cb);
             before[0] += it.size;
@@ -254,33 +296,67 @@ final class FolderTransfer {
         return res;
     }
 
-    /** 從對方取回整個資料夾，放在 destParent 底下（頂層名稱不重複）。 */
+    /** 從對方取回整個資料夾，放在 destParent 底下（頂層名稱不重複）。小檔案一條連線收完，大檔案（或打包漏掉的）再逐檔取。 */
     static Result fetch(TransferClient cl, Plan plan, File destParent, Tick tick) throws IOException {
         if (!destParent.isDirectory() && !destParent.mkdirs()) throw new IOException("無法建立 " + destParent.getName());
-        File top = uniqueDir(destParent, plan.name);
+        final File top = uniqueDir(destParent, plan.name);
         if (!top.mkdirs()) throw new IOException("無法建立資料夾 " + top.getName());
         if (!inside(destParent, top)) throw new IOException("資料夾位置不對：" + top.getName());
-        Result res = new Result();
+        final Result res = new Result();
         res.to = top.getAbsolutePath();
-        long before = 0;
-        int index = 0;
         for (Item it : plan.items) {
-            File target = new File(top, it.rel);
-            if (!inside(top, target)) throw new IOException("路徑不安全，已略過整個資料夾：" + it.rel);   // 名稱都清理過，這裡只是多一道保險（例如有符號連結）
-            if (it.dir) {
-                if (!target.isDirectory() && !target.mkdirs()) throw new IOException("無法建立資料夾 " + it.rel);
-                res.dirs++;
-                continue;
+            if (!it.dir) continue;
+            File d = new File(top, it.rel);
+            if (!inside(top, d)) throw new IOException("路徑不安全，已略過整個資料夾：" + it.rel);
+            if (!d.isDirectory() && !d.mkdirs()) throw new IOException("無法建立資料夾 " + it.rel);
+            res.dirs++;
+        }
+        final java.util.Map<String, Item> want = new java.util.HashMap<>();   // 打包只收清單裡的小檔案（對方亂塞別的東西一律丟掉）
+        for (Item it : plan.items) if (!it.dir && it.size < RESUMABLE_MIN) want.put(it.rel, it);
+        final java.util.Set<String> got = new java.util.HashSet<>();
+        final long[] before = {0};
+        final int[] index = {0};
+        if (!want.isEmpty()) {
+            try {
+                cl.getPack(plan.src, RESUMABLE_MIN, new TransferClient.PackSink() {
+                    File tmp, target;
+                    String cur;
+                    public OutputStream open(String rel, long size) throws IOException {
+                        Item it = want.get(rel);
+                        cur = rel;
+                        if (it == null || got.contains(rel) || it.size != size) { tmp = null; return null; }
+                        target = new File(top, rel);
+                        if (!inside(top, target)) { tmp = null; return null; }
+                        tmp = new File(target.getParentFile(), "." + target.getName() + ".part");
+                        if (tick != null) tick.on(rel, index[0] + 1, plan.files, before[0], plan.bytes);
+                        return new java.io.FileOutputStream(tmp);
+                    }
+                    public void progress(String rel, long bytes) { if (tick != null && tmp != null) tick.on(rel, index[0] + 1, plan.files, before[0] + bytes, plan.bytes); }
+                    public void done(String rel, long size) {
+                        if (tmp == null) return;
+                        File dest = target.exists() ? uniqueFile(target.getParentFile(), target.getName()) : target;
+                        if (tmp.renameTo(dest)) { got.add(rel); index[0]++; before[0] += size; res.files++; res.bytes += size; }
+                        else tmp.delete();
+                        tmp = null;
+                    }
+                });
+            } catch (IOException e) {
+                // 打包失敗（舊版對方沒有這個端點、或中途斷線）：已收完的留著，其餘改成逐檔取（逐檔取連不上會丟真正的原因）
             }
-            index++;
-            final int idx = index;
-            final long base = before;
+        }
+        for (Item it : plan.items) {
+            if (it.dir || got.contains(it.rel)) continue;
+            File target = new File(top, it.rel);
+            if (!inside(top, target)) throw new IOException("路徑不安全，已略過整個資料夾：" + it.rel);
+            index[0]++;
+            final int idx = index[0];
             File parent = target.getParentFile();
             if (parent != null && !parent.isDirectory()) parent.mkdirs();
             if (target.exists()) target = uniqueFile(parent, target.getName());
-            if (tick != null) tick.on(it.rel, idx, plan.files, base, plan.bytes);
-            long n = cl.download(it.src, target, (d, t) -> { if (tick != null) tick.on(it.rel, idx, plan.files, base + d, plan.bytes); });
-            before += n;
+            final long b0 = before[0];
+            if (tick != null) tick.on(it.rel, idx, plan.files, b0, plan.bytes);
+            long n = cl.download(it.src, target, (d, t) -> { if (tick != null) tick.on(it.rel, idx, plan.files, b0 + d, plan.bytes); });
+            before[0] += n;
             res.files++;
             res.bytes += n;
         }

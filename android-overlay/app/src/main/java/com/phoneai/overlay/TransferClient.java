@@ -198,6 +198,122 @@ final class TransferClient {
         return p[1];
     }
 
+    /** 打包送出的一個檔案：rel＝相對資料夾的路徑（用 /）。 */
+    static final class PackItem {
+        final String rel;
+        final long size;
+        final Source src;
+        PackItem(String rel, long size, Source src) { this.rel = rel; this.size = size; this.src = src; }
+    }
+
+    interface PackTick { void on(String rel, long doneInBatch); }
+
+    /** 把一批小檔案串成一條連線送到對方收件匣裡已建好的資料夾 dir（見 TransferServer.receivePack）。舊版對方丟 FolderTransfer.OLD_PEER。回傳對方收下的檔案數。 */
+    int putPack(String dir, java.util.List<PackItem> items, long total, PackTick tick) throws IOException {
+        try (Socket s = open()) {
+            OutputStream out = new BufferedOutputStream(s.getOutputStream());
+            String nonce = writeHead(out, "PUT", "/v1/packput?dir=" + enc(dir) + "&size=" + total);
+            try {
+                try (TransferCrypto.SealedOut so = new TransferCrypto.SealedOut(out, TransferCrypto.encKey(key, nonce))) {
+                    java.io.DataOutputStream dos = new java.io.DataOutputStream(so);
+                    byte[] buf = new byte[32 * 1024];
+                    long done = 0;
+                    for (PackItem it : items) {
+                        byte[] nm = it.rel.getBytes(StandardCharsets.UTF_8);
+                        dos.writeByte(1);
+                        dos.writeInt(nm.length);
+                        dos.write(nm);
+                        dos.writeLong(it.size);
+                        if (tick != null) tick.on(it.rel, done);   // 0 位元組的檔案也會有一次，按停止才停得下來
+                        try (InputStream in = it.src.open()) {
+                            long left = it.size;
+                            while (left > 0) {
+                                int n = in.read(buf, 0, (int) Math.min(buf.length, left));
+                                if (n < 0) throw new IOException("來源檔案比一開始短（檔案被改過？）：" + it.rel);
+                                dos.write(buf, 0, n);
+                                left -= n;
+                                done += n;
+                                if (tick != null) tick.on(it.rel, done);
+                            }
+                        }
+                    }
+                    dos.writeByte(0);
+                    dos.flush();
+                }
+            } catch (IOException w) {
+                throw explainWriteFailure(s, w);
+            }
+            out.flush();
+            InputStream in = new BufferedInputStream(s.getInputStream());
+            Map<String, String> rh;
+            try {
+                rh = readStatus(in);
+            } catch (IOException e) {
+                if (String.valueOf(e.getMessage()).startsWith("404")) throw new IOException(FolderTransfer.OLD_PEER);
+                throw e;
+            }
+            try (InputStream body = new TransferCrypto.OpenedIn(in, respKeyFor(rh, nonce))) {
+                String[] p = new String(readAll(body), StandardCharsets.UTF_8).split("\t");
+                return p.length > 1 ? Integer.parseInt(p[1].trim()) : items.size();
+            } catch (NumberFormatException e) {
+                return items.size();
+            }
+        }
+    }
+
+    interface PackSink {
+        /** 開始收一個檔案：回要寫進去的串流；不要這個檔案回 null（內容會被跳過）。要寫完才算收到，關閉串流由收的人做。 */
+        OutputStream open(String rel, long size) throws IOException;
+        void done(String rel, long size);
+        void progress(String rel, long bytes);
+    }
+
+    /** 向對方要資料夾 remoteDir 裡所有小於 max 位元組的檔案，一條連線收完（見 TransferServer.sendPack）。對方是舊版（404）丟 FolderTransfer.OLD_PEER。 */
+    void getPack(String remoteDir, long max, PackSink sink) throws IOException {
+        try (Socket s = open()) {
+            OutputStream out = s.getOutputStream();
+            String nonce = writeHead(out, "GET", "/v1/pack?path=" + enc(remoteDir) + "&max=" + max);
+            out.flush();
+            InputStream in = new BufferedInputStream(s.getInputStream());
+            Map<String, String> h;
+            try {
+                h = readStatus(in);
+            } catch (IOException e) {
+                if (String.valueOf(e.getMessage()).startsWith("404")) throw new IOException(FolderTransfer.OLD_PEER);
+                throw e;
+            }
+            try (InputStream body = new TransferCrypto.OpenedIn(in, respKeyFor(h, nonce))) {
+                java.io.DataInputStream dis = new java.io.DataInputStream(body);
+                byte[] buf = new byte[32 * 1024];
+                while (dis.readUnsignedByte() == 1) {
+                    int len = dis.readInt();
+                    if (len <= 0 || len > 4096) throw new IOException("資料格式不對");
+                    byte[] nb = new byte[len];
+                    dis.readFully(nb);
+                    long size = dis.readLong();
+                    if (size < 0) throw new IOException("資料格式不對");
+                    String rel = new String(nb, StandardCharsets.UTF_8);
+                    OutputStream o = sink.open(rel, size);
+                    boolean ok = false;
+                    try {
+                        long left = size;
+                        while (left > 0) {
+                            int n = dis.read(buf, 0, (int) Math.min(buf.length, left));
+                            if (n < 0) throw new java.io.EOFException("pack truncated");
+                            if (o != null) o.write(buf, 0, n);
+                            left -= n;
+                            sink.progress(rel, size - left);
+                        }
+                        ok = true;
+                    } finally {
+                        if (o != null) { try { o.close(); } catch (IOException e) { if (ok) throw e; } }
+                    }
+                    if (o != null) sink.done(rel, size);
+                }
+            }
+        }
+    }
+
     /** 向對方要它剛送出的那個檔案的整檔校驗碼；對方沒有現成的又太大時回空字串。 */
     String remoteSha(String path) throws IOException {
         String r = getText("/v1/sha?path=" + enc(path)).trim();

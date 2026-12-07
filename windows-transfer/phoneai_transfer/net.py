@@ -3,6 +3,7 @@
 import ipaddress
 import os
 import socket
+import struct
 import threading
 import time
 from urllib.parse import parse_qsl, quote_plus, unquote_plus
@@ -184,6 +185,95 @@ class Client:
             except OSError:
                 pass
             raise
+        finally:
+            s.close()
+
+    def put_pack(self, folder, items, total, tick=None):
+        """把一批小檔案串成一條連線送到對方收件匣裡已建好的資料夾（見 Server._receive_pack）。items＝[(相對路徑, 大小, 本機路徑)]。
+        舊版對方（沒有這個端點）丟 HttpError(OLD_PEER_FOLDER)。回傳對方收下的檔案數。"""
+        s = self._open()
+        try:
+            nonce, head = self._head("PUT", f"/v1/packput?dir={_enc(folder)}&size={total}")
+            s.sendall(head)
+            wf = s.makefile("wb")
+            sealed = crypto.SealedWriter(wf, crypto.enc_key(self.key, nonce))
+            done = 0
+            for rel, size, path in items:
+                nm = rel.encode("utf-8")
+                sealed.write(b"\x01" + struct.pack(">i", len(nm)) + nm + struct.pack(">q", size))
+                if tick:
+                    tick(rel, done)
+                left = size
+                with open(path, "rb") as fin:
+                    while left > 0:
+                        chunk = fin.read(min(32 * 1024, left))
+                        if not chunk:
+                            raise IOError("來源檔案比一開始短（檔案被改過？）：" + rel)
+                        sealed.write(chunk)
+                        left -= len(chunk)
+                        done += len(chunk)
+                        if tick:
+                            tick(rel, done)
+            sealed.write(b"\x00")
+            sealed.close()
+            wf.flush()
+            rf = s.makefile("rb")
+            try:
+                h = self._status(rf)
+            except HttpError as e:
+                if str(e).startswith("404"):
+                    raise HttpError(OLD_PEER_FOLDER) from e
+                raise
+            body = crypto.SealedReader(rf, self._resp_key(h, nonce)).read().decode("utf-8")
+            parts = body.split("\t")
+            return int(parts[1]) if len(parts) > 1 and parts[1].strip().isdigit() else len(items)
+        finally:
+            s.close()
+
+    def get_pack(self, remote_dir, max_size, open_file, progress=None):
+        """向對方要資料夾裡所有小於 max_size 的檔案，一條連線收完。open_file(相對路徑, 大小) 回要寫入的檔案物件；不要這個檔案回 None（內容會被跳過）。
+        寫完會關閉；回傳 on_done 要的事由 open_file 回傳的物件自己處理。舊版對方丟 HttpError(OLD_PEER_FOLDER)。"""
+        s = self._open()
+        try:
+            nonce, head = self._head("GET", f"/v1/pack?path={_enc(remote_dir)}&max={max_size}")
+            s.sendall(head)
+            f = s.makefile("rb")
+            try:
+                h = self._status(f)
+            except HttpError as e:
+                if str(e).startswith("404"):
+                    raise HttpError(OLD_PEER_FOLDER) from e
+                raise
+            r = crypto.SealedReader(f, self._resp_key(h, nonce))
+
+            def need(n):
+                b = r.read(n)
+                if len(b) != n:
+                    raise IOError("資料不完整（連線被切斷）")
+                return b
+            while need(1) == b"\x01":
+                (ln,) = struct.unpack(">i", need(4))
+                if ln <= 0 or ln > 4096:
+                    raise IOError("資料格式不對")
+                rel = need(ln).decode("utf-8")
+                (size,) = struct.unpack(">q", need(8))
+                if size < 0:
+                    raise IOError("資料格式不對")
+                out = open_file(rel, size)
+                ok = False
+                try:
+                    left = size
+                    while left > 0:
+                        chunk = need(min(32 * 1024, left))
+                        if out is not None:
+                            out.write(chunk)
+                        left -= len(chunk)
+                        if progress and out is not None:
+                            progress(rel, size - left)
+                    ok = True
+                finally:
+                    if out is not None:
+                        out.close(ok)
         finally:
             s.close()
 
@@ -396,6 +486,20 @@ class Server:
                 self._reply(conn, 400, "bad dir")
             else:
                 self._send_text(conn, key, nonce, "ok\t" + made)
+        elif path == "/v1/pack":   # 傳整個資料夾：把資料夾裡的小檔案串成一條連線送出
+            d = _resolve(params.get("path", ""))
+            if not os.path.isdir(d):
+                self._reply(conn, 404, "not a dir")
+                return
+            try:
+                self._send_pack(conn, key, nonce, peer_id, d, _int_param(params.get("max"), 4 * 1024 * 1024))
+            finally:
+                self.host.transfer_ended()
+        elif path == "/v1/packput":
+            try:
+                self._receive_pack(conn, f, key, nonce, peer_id, params.get("dir", ""), params.get("size", ""))
+            finally:
+                self.host.transfer_ended()
         elif path == "/v1/put":
             try:
                 self._receive(conn, f, key, nonce, peer_id, params.get("name", ""), params.get("size", "0"), params.get("dir", ""))
@@ -437,6 +541,116 @@ class Server:
         sealed.close()
         w.flush()
         self.host.event(peer_id, "get", path, done)
+
+    def _send_pack(self, conn, key, nonce, peer_id, top, max_size):
+        """送出 top 底下所有小於 max_size 位元組的檔案（不跟連結，最多 32 層、2 萬個）。串流格式見 TransferServer.sendPack。"""
+        rk, extra = self._resp(key, nonce)
+        conn.sendall(f"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n{extra}Connection: close\r\n\r\n".encode("latin-1"))
+        w = conn.makefile("wb")
+        sealed = crypto.SealedWriter(w, rk)
+        count = [0]
+
+        def walk(folder, prefix, depth):
+            try:
+                with os.scandir(folder) as it:
+                    entries = sorted(it, key=lambda e: e.name.lower())
+            except OSError:
+                return
+            subs = []
+            for e in entries:
+                try:
+                    if e.is_symlink() or (getattr(e, "is_junction", None) and e.is_junction()):
+                        continue
+                    if e.is_dir(follow_symlinks=False):
+                        if depth + 1 <= MAX_DIR_DEPTH:
+                            subs.append(e)
+                        continue
+                    if not e.is_file(follow_symlinks=False) or "/" in e.name or "\\" in e.name:
+                        continue
+                    size = e.stat(follow_symlinks=False).st_size
+                except OSError:
+                    continue
+                count[0] += 1
+                if size >= max_size or count[0] > 20000:
+                    continue
+                nm = (prefix + e.name).encode("utf-8")
+                sealed.write(b"\x01" + struct.pack(">i", len(nm)) + nm + struct.pack(">q", size))
+                left = size
+                with open(e.path, "rb") as fin:
+                    while left > 0:
+                        chunk = fin.read(min(32 * 1024, left))
+                        if not chunk:
+                            raise IOError("file shrank while packing: " + e.name)   # 少寫會讓對方整串錯位：寧可整條中斷
+                        sealed.write(chunk)
+                        left -= len(chunk)
+                self.host.progress(peer_id, True, e.name, size, size)
+            for e in subs:
+                walk(e.path, prefix + e.name + "/", depth + 1)
+        walk(top, "", 0)
+        sealed.write(b"\x00")
+        sealed.close()
+        w.flush()
+        self.host.event(peer_id, "get", top + "/", 0)
+
+    def _receive_pack(self, conn, f, key, nonce, peer_id, folder, size):
+        """收一批打包的小檔案，放進收件匣裡已經用 /v1/mkdir 建好的資料夾 folder（子資料夾也要先建好）。"""
+        try:
+            expect = int(size)
+        except ValueError:
+            self._reply(conn, 411, "size required")
+            return
+        inbox = self.host.inbox()
+        r = inbox_subdir(inbox, folder) if folder else None
+        if r is None or not os.path.isdir(r[0]):
+            self._reply(conn, 400, "bad dir")
+            return
+        top_rel = r[1]
+        reader = crypto.SealedReader(f, crypto.enc_key(key, nonce))
+
+        def need(n):
+            b = reader.read(n)
+            if len(b) != n:
+                raise IOError("資料不完整（連線被切斷）")
+            return b
+        tmp = None
+        total = files = 0
+        try:
+            while need(1) == b"\x01":
+                (ln,) = struct.unpack(">i", need(4))
+                if ln <= 0 or ln > 4096:
+                    raise IOError("bad name length")
+                rel = need(ln).decode("utf-8")
+                (fsize,) = struct.unpack(">q", need(8))
+                if fsize < 0 or total + fsize > expect:
+                    raise IOError("pack larger than declared")
+                parent, _, base = rel.rpartition("/")
+                base = clean_segment(base)
+                sub = inbox_subdir(inbox, top_rel + ("/" + parent if parent else "")) if base else None
+                if sub is None or not os.path.isdir(sub[0]):
+                    raise IOError("bad path in pack")
+                dest = _unique(sub[0], base)
+                tmp = os.path.join(sub[0], "." + os.path.basename(dest) + ".part")
+                left = fsize
+                with open(tmp, "wb") as out:
+                    while left > 0:
+                        chunk = need(min(32 * 1024, left))
+                        out.write(chunk)
+                        left -= len(chunk)
+                        total += len(chunk)
+                        self.host.progress(peer_id, False, base, total, expect)
+                os.replace(tmp, dest)
+                tmp = None
+                files += 1
+        except Exception as e:
+            if tmp:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+            self._reply(conn, 500, str(e))
+            return
+        self.host.event(peer_id, "put", os.path.join(inbox, *top_rel.split("/")) + f" ({files})", total)
+        self._send_text(conn, key, nonce, f"saved\t{files}\t{total}")
 
     def _mkdir(self, d, fresh):
         """在收件匣建資料夾，回傳建好的相對路徑（/ 分隔，名稱已換成 Windows 能用的）；不合法回 None。
