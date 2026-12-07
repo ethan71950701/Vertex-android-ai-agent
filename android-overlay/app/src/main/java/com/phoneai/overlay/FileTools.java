@@ -60,6 +60,7 @@ final class FileTools {
                     if (p.isEmpty()) return "錯誤：要給檔案路徑（先用 file_find 找到）";
                     TransferNotify.begin();
                     TransferClient cl = client(c, dev);
+                    if (a.optBoolean("folder")) return fetchFolderWith(c, cl, dev, p);
                     TransferStore.inbox().mkdirs();
                     purgeOldParts(TransferStore.inbox());
                     File dest = reserveDest(TransferStore.inbox(), new File(p.replace('\\', '/')).getName(), reuseNameFor(c, peerNamed(c, dev), p));
@@ -76,6 +77,13 @@ final class FileTools {
                         TransferNotify.haltedById(c, cl.trackedId(), L.t("已暫停，已收到的部分有保留，按「繼續」接著收"), true);
                         return "已暫停，已收到的部分有保留，到「互傳檔案」頁或通知按「繼續」";
                     } catch (java.io.IOException io) {
+                        if (String.valueOf(io.getMessage()).startsWith("404 not a file")) {   // 其實是資料夾：整個取回
+                            if (cl.trackedId() != null) PendingTransfers.store(c).remove(cl.trackedId());   // 不是沒傳完的檔案，不要留在清單
+                            cl.untrack();
+                            releaseDest(dest);
+                            held[0] = null;
+                            return fetchFolderWith(c, cl, dev, p);
+                        }
                         TransferNotify.haltedById(c, cl.trackedId(), io.getMessage(), false);   // 意外中斷：通知留著，可以按「繼續」
                         throw io;
                     }
@@ -87,6 +95,10 @@ final class FileTools {
                     if (local) return "錯誤：file_send 要指定接收的 device";
                     String p = a.optString("path").trim();
                     File src = new File(TransferStore.root(), p.startsWith("/sdcard/") ? p.substring(8) : p);
+                    if (src.isDirectory() && TransferServer.relDirOf(TransferStore.root(), src) != null && !src.getCanonicalFile().equals(TransferStore.root().getCanonicalFile())) {
+                        TransferNotify.begin();
+                        return sendFolderWith(c, client(c, dev), dev, src);
+                    }
                     if (!src.isFile() || !src.getCanonicalPath().startsWith(TransferStore.root().getCanonicalPath() + File.separator))
                         return "錯誤：找不到這個檔案：" + p;
                     String saved;
@@ -123,6 +135,95 @@ final class FileTools {
         } finally {
             releaseDest(held[0]);
             if (name.equals("file_get") || name.equals("file_send")) TransferNotify.release();
+        }
+    }
+
+    // ---------- 整個資料夾（做法與理由見 FolderTransfer） ----------
+
+    /** 手動傳整個資料夾給已配對的裝置（要在背景執行緒呼叫）。回傳給使用者看的結果。 */
+    static String sendFolder(Context c, TransferStore.Peer p, File dir) throws Exception {
+        TransferNotify.begin();
+        try {
+            return sendFolderWith(c, clientFor(c, p), p.name, dir);
+        } catch (TransferNotify.Stopped s) {
+            TransferNotify.finish(c, L.t("已停止傳給 ") + p.name);
+            return L.t("已停止");
+        } catch (Exception e) {
+            TransferNotify.cancel(c);
+            throw e;
+        } finally {
+            TransferNotify.release();
+        }
+    }
+
+    /** 手動從已配對的裝置取回整個資料夾到 下載/PhoneAI（要在背景執行緒呼叫）。 */
+    static String fetchFolder(Context c, TransferStore.Peer p, String remoteDir) throws Exception {
+        TransferNotify.begin();
+        try {
+            return fetchFolderWith(c, clientFor(c, p), p.name, remoteDir);
+        } catch (TransferNotify.Stopped s) {
+            TransferNotify.finish(c, L.t("已停止，未完成的檔案已刪除"));
+            return L.t("已停止");
+        } catch (Exception e) {
+            TransferNotify.cancel(c);
+            throw e;
+        } finally {
+            TransferNotify.release();
+        }
+    }
+
+    private static String fileCount(int files, long bytes) { return files + L.t(" 個檔案，") + TransferStore.size(bytes); }
+
+    private static String sendFolderWith(Context c, TransferClient cl, String dev, File dir) throws Exception {
+        if (!TransferServer.insideRoot(TransferStore.root(), dir)) throw new java.io.IOException(L.t("只能傳手機共用儲存空間裡的資料夾"));
+        TransferNotify.phase(c, L.t("正在整理資料夾內容…"), L.t("整理中"));
+        FolderTransfer.Plan plan = FolderTransfer.scanLocal(dir);
+        final String title = L.t("正在傳資料夾給 ") + dev;
+        final int[] doneFiles = {0};
+        try {
+            FolderTransfer.Result r = FolderTransfer.send(cl, plan, (name, i, n, d, t) -> {
+                doneFiles[0] = i - 1;
+                TransferNotify.progress(c, title + "（" + i + "/" + n + "）", L.t("傳到：") + dev + L.t(" 的收件匣/") + plan.name, name, d, t);
+            });
+            String what = r.to + "（" + fileCount(r.files, r.bytes) + "）";
+            TransferStore.log(c, L.t("傳出資料夾 ") + what + " → " + dev);
+            TransferNotify.finish(c, L.t("已把資料夾傳到 ") + dev + "：" + what);
+            return L.t("已把資料夾傳到對方的收件匣：") + what;
+        } catch (TransferNotify.Paused pz) {   // 資料夾不能之後接著傳：暫停就當停下來，已經傳完的檔案留在對方那邊
+            String msg = L.t("已停下：資料夾不支援暫停後接著傳，已傳完的 ") + doneFiles[0] + L.t(" 個檔案留在對方那邊");
+            TransferNotify.finish(c, msg);
+            return msg;
+        } catch (java.io.IOException io) {
+            if (doneFiles[0] > 0) throw new java.io.IOException(io.getMessage() + L.t("（已傳完 ") + doneFiles[0] + "/" + plan.files + L.t(" 個檔案）"), io);
+            throw io;
+        }
+    }
+
+    private static String fetchFolderWith(Context c, TransferClient cl, String dev, String remoteDir) throws Exception {
+        TransferNotify.phase(c, L.t("正在讀取對方的資料夾內容…"), L.t("讀取中"));
+        FolderTransfer.Plan plan = FolderTransfer.scanRemote(cl::listPage, remoteDir);
+        if (plan.items.isEmpty()) {
+            TransferNotify.cancel(c);
+            return L.t("這個資料夾是空的，或找不到：") + remoteDir;
+        }
+        final String title = L.t("正在從 ") + dev + L.t(" 取回資料夾");
+        final int[] doneFiles = {0};
+        try {
+            FolderTransfer.Result r = FolderTransfer.fetch(cl, plan, TransferStore.inbox(), (name, i, n, d, t) -> {
+                doneFiles[0] = i - 1;
+                TransferNotify.progress(c, title + "（" + i + "/" + n + "）", L.t("存到：下載/PhoneAI/") + plan.name, name, d, t);
+            });
+            String what = new File(r.to).getName() + "（" + fileCount(r.files, r.bytes) + "）";
+            TransferStore.log(c, L.t("取回資料夾 ") + what);
+            TransferNotify.finish(c, L.t("已存到 下載/PhoneAI/") + what);
+            return L.t("已存到 下載/PhoneAI/") + what;
+        } catch (TransferNotify.Paused pz) {
+            String msg = L.t("已停下：資料夾不支援暫停後接著收，已收完的 ") + doneFiles[0] + L.t(" 個檔案有保留");
+            TransferNotify.finish(c, msg);
+            return msg;
+        } catch (java.io.IOException io) {
+            if (doneFiles[0] > 0) throw new java.io.IOException(io.getMessage() + L.t("（已收完 ") + doneFiles[0] + "/" + plan.files + L.t(" 個檔案，有保留）"), io);
+            throw io;
         }
     }
 

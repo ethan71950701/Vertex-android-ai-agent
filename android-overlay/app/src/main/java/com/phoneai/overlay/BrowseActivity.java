@@ -79,7 +79,10 @@ public class BrowseActivity extends Activity {
         sortMode = getSharedPreferences("cfg", MODE_PRIVATE).getInt("browse_sort", BrowseSort.NAME);
         if (sortMode < 0 || sortMode >= BrowseSort.COUNT) sortMode = BrowseSort.NAME;
         sortBtn = Ui.tonal(this, sortLabel(), v -> chooseSort());
-        Ui.buttons(this, top, sortBtn);
+        Ui.buttons(this, top, sortBtn, Ui.tonal(this, L.t("接收整個資料夾"), v -> {
+            if (path == null || path.isEmpty() || path.equals("/") || path.matches("[A-Za-z]:/?")) Toast.makeText(this, L.t("先點進要接收的資料夾"), Toast.LENGTH_SHORT).show();
+            else confirmReceiveFolder(path);
+        }));
         status = Ui.body(this, "");
         status.setLines(2);   // 剛好兩行（不多不少）
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);   // 太長就截掉尾巴，不要多出第三行把清單往下推   // 固定留兩行高：狀態文字（毫秒數）的字數一變就可能少一行或多一行，下面的清單會跟著往上、往下跳
@@ -279,6 +282,7 @@ public class BrowseActivity extends Activity {
             if (folder) load(r[2]);
             else confirmReceive(r[2], name);
         });
+        if (folder) card.setOnLongClickListener(v -> { confirmReceiveFolder(r[2]); return true; });   // 長按資料夾：整個接收
     }
 
     private String sortLabel() { return L.t("排序：") + sortName(sortMode); }
@@ -310,6 +314,21 @@ public class BrowseActivity extends Activity {
         android.util.TypedValue tv = new android.util.TypedValue();
         getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true);
         return getResources().getDrawable(tv.resourceId, getTheme());
+    }
+
+    /** 整個資料夾（連子資料夾）接收到 下載/PhoneAI，保留目錄結構。 */
+    private void confirmReceiveFolder(String remote) {
+        String name = FolderTransfer.cleanName(remote);
+        new MaterialAlertDialogBuilder(this).setMessage(L.t("接收整個資料夾「") + (name == null ? remote : name) + L.t("」（含子資料夾）到這支手機的「下載/PhoneAI」？"))
+                .setPositiveButton(L.t("接收"), (d, w) -> new Thread(() -> {
+                    try {
+                        String r = FileTools.fetchFolder(this, peer, remote);
+                        ui.post(() -> Toast.makeText(this, r, Toast.LENGTH_LONG).show());
+                    } catch (Exception e) {
+                        ui.post(() -> Toast.makeText(this, L.t("接收失敗：") + e.getMessage(), Toast.LENGTH_LONG).show());
+                    }
+                }).start())
+                .setNegativeButton(L.t("取消"), null).show();
     }
 
     private void confirmReceive(String remote, String name) {

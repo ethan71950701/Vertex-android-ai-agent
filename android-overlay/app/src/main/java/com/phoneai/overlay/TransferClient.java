@@ -172,6 +172,32 @@ final class TransferClient {
         }
     }
 
+    /** 對方現在的空間 {可用, 要保留, 單檔上限}；對方是舊版或問不到回 null。 */
+    long[] space() {
+        try {
+            return SpaceCheck.parse(getText("/v1/space"));
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /**
+     * 在對方的收件匣建資料夾（傳整個資料夾用），回傳對方實際建好的相對路徑。fresh＝頂層：同名已存在就改用「名稱 (1)」。
+     * 對方是舊版（沒有這個端點）丟出 FolderTransfer.OLD_PEER。
+     */
+    String mkdir(String dir, boolean fresh) throws IOException {
+        String r;
+        try {
+            r = getText("/v1/mkdir?dir=" + enc(dir) + (fresh ? "&fresh=1" : ""));
+        } catch (IOException e) {
+            if (String.valueOf(e.getMessage()).startsWith("404")) throw new IOException(FolderTransfer.OLD_PEER);
+            throw e;
+        }
+        String[] p = r.trim().split("\t", 2);
+        if (p.length < 2 || !p[0].equals("ok") || p[1].isEmpty()) throw new IOException("對方沒有建好資料夾：" + r.trim());
+        return p[1];
+    }
+
     /** 向對方要它剛送出的那個檔案的整檔校驗碼；對方沒有現成的又太大時回空字串。 */
     String remoteSha(String path) throws IOException {
         String r = getText("/v1/sha?path=" + enc(path)).trim();
@@ -384,6 +410,12 @@ final class TransferClient {
         };
     }
 
+    /** 不再登記到「沒傳完」清單（同一個客戶端接著拿來傳別的，例如發現要取的其實是資料夾）。 */
+    void untrack() {
+        pend = null;
+        pendEntry = null;
+    }
+
     /** 這次傳輸在「沒傳完」清單裡的編號；沒登記回 null。 */
     String trackedId() { return pendEntry == null ? null : pendEntry.id; }
 
@@ -426,18 +458,21 @@ final class TransferClient {
      * 送檔案，傳到一半斷線會自動接著傳（對方保留半成品，這邊問斷點再從那裡繼續）：最多重試 MAX_ATTEMPTS 次，
      * 全部失敗時對方的半成品還在，使用者再傳同一個檔案會從斷點繼續。大小不明（≤0）就沒辦法續傳，走一般的單次傳送。
      */
-    String putResumable(Source src, long size, String name, Progress cb) throws IOException {
-        if (size <= 0) return put(src.open(), size, name, cb);
+    String putResumable(Source src, long size, String name, Progress cb) throws IOException { return putResumable(src, size, name, "", cb); }
+
+    /** 同上，dir＝放在對方收件匣的哪個子資料夾（傳整個資料夾用；要先用 mkdir 建好），空字串＝收件匣本身。 */
+    String putResumable(Source src, long size, String name, String dir, Progress cb) throws IOException {
+        if (size <= 0) return putTo(src.open(), size, name, dir, true, cb);
         String fp;
         try (InputStream in = src.open()) {
             byte[] head = new byte[(int) Math.min(Resume.HEAD_BYTES, size)];
             int got = 0, r;
             while (got < head.length && (r = in.read(head, got, head.length - got)) > 0) got += r;
-            fp = Resume.fingerprint(head, got, size, name);
+            fp = Resume.fingerprint(head, got, size, dir.isEmpty() ? name : dir + "/" + name);   // 資料夾裡不同位置的同名同內容檔案不要共用半成品
         }
         lastFp = fp;
         try {
-            String r = putWithRetries(src, size, name, fp, tracked(cb));
+            String r = putWithRetries(src, size, name, dir, fp, tracked(cb));
             trackEnd(false);
             return r;
         } catch (TransferNotify.Stopped stop) {
@@ -455,7 +490,7 @@ final class TransferClient {
         }
     }
 
-    private String putWithRetries(Source src, long size, String name, String fp, Progress cb) throws IOException {
+    private String putWithRetries(Source src, long size, String name, String dir, String fp, Progress cb) throws IOException {
         IOException last = null;
         for (int attempt = 1; attempt <= Resume.MAX_ATTEMPTS; attempt++) {
             if (TransferNotify.stopRequested()) throw new TransferNotify.Stopped();   // 重試等待中按了停止
@@ -466,7 +501,7 @@ final class TransferClient {
             String why = spaceProblem(size - offset);   // 只要看「還要收的那一段」
             if (why != null) throw new IOException(why);
             try {
-                return putOnce(src, size, name, fp, offset, cb);
+                return putOnce(src, size, name, dir, fp, offset, cb);
             } catch (IOException e) {
                 if (TransferNotify.stopRequested()) throw new TransferNotify.Stopped();   // 連線是因為按停止／暫停才被關掉的：不是斷線，不要重試
                 if (TransferNotify.pauseRequested()) throw new TransferNotify.Paused();
@@ -490,8 +525,8 @@ final class TransferClient {
                 + "（對方已收下的部分有保留，再傳一次同一個檔案會從斷點繼續）");
     }
 
-    private String putOnce(Source srcOpen, long size, String name, String fp, long offset, Progress cb) throws IOException {
-        String target = "/v1/put?name=" + enc(name) + "&size=" + size + "&fp=" + fp + "&offset=" + offset;
+    private String putOnce(Source srcOpen, long size, String name, String dir, String fp, long offset, Progress cb) throws IOException {
+        String target = "/v1/put?name=" + enc(name) + "&size=" + size + "&fp=" + fp + "&offset=" + offset + dirParam(dir);
         try (Socket s = open()) {
             OutputStream out = new BufferedOutputStream(s.getOutputStream());
             String nonce = writeHead(out, "PUT", target);
@@ -555,10 +590,16 @@ final class TransferClient {
     }
 
     /** 從任何輸入串流送出（例如手機選到的 content:// 檔案）；size 是總位元組數，name 是檔名。會關閉 fin。 */
-    String put(InputStream fin, long size, String name, Progress cb) throws IOException {
-        String why = spaceProblem(size);   // 對方收不下就直接說原因（以前傳到一半被掛斷，只看到 Connection reset）
+    String put(InputStream fin, long size, String name, Progress cb) throws IOException { return putTo(fin, size, name, "", true, cb); }
+
+    /** 「&dir=…」：只有傳整個資料夾時才帶（舊版對方不認得這個參數，所以單檔傳送不要帶）。 */
+    private static String dirParam(String dir) { return dir == null || dir.isEmpty() ? "" : "&dir=" + enc(dir); }
+
+    /** 同 put，dir＝對方收件匣的子資料夾（空字串＝收件匣本身）；checkSpace＝先問對方收不收得下（整個資料夾已經一起問過時不用每個檔案再問）。 */
+    String putTo(InputStream fin, long size, String name, String dir, boolean checkSpace, Progress cb) throws IOException {
+        String why = checkSpace ? spaceProblem(size) : null;   // 對方收不下就直接說原因（以前傳到一半被掛斷，只看到 Connection reset）
         if (why != null) { try { fin.close(); } catch (IOException ignored) { } throw new IOException(why); }
-        String target = "/v1/put?name=" + enc(name) + "&size=" + size;
+        String target = "/v1/put?name=" + enc(name) + "&size=" + size + dirParam(dir);
         try (Socket s = open()) {
             OutputStream out = new BufferedOutputStream(s.getOutputStream());
             String nonce = writeHead(out, "PUT", target);

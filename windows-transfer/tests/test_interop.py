@@ -19,14 +19,15 @@ from unittest import mock
 import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from phoneai_transfer import crypto, net  # noqa: E402
+from phoneai_transfer import crypto, folder, net  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 JAVA_SRC = os.path.join(HERE, "..", "..", "android-overlay", "app", "src", "main", "java", "com", "phoneai", "overlay")
 HARNESS = os.path.join(HERE, "java")
 # 手機版 Transfer*.java 直接用到的純 Java 類別（沒有 Android 相依），一起編譯
 JAVA_FILES = ("TransferCrypto.java", "TransferServer.java", "TransferClient.java", "TransferDiscovery.java",
-              "Checksum.java", "Resume.java", "SpaceCheck.java", "PendingStore.java", "FcmFiles.java", "Doorbell.java")
+              "Checksum.java", "Resume.java", "SpaceCheck.java", "PendingStore.java", "FcmFiles.java", "Doorbell.java",
+              "FolderTransfer.java", "BrowseLoader.java")
 JSON_VER = "20231013"   # 跟 android-overlay/app/build.gradle 的 testImplementation 同一版
 JSON_SHA256 = "0f18192df289114e17aa1a0d0a7f8372cc9f5c7e4f7e39adcf8906fe714fa7d3"
 JSON_URL = f"https://repo1.maven.org/maven2/org/json/json/{JSON_VER}/json-{JSON_VER}.jar"
@@ -225,6 +226,70 @@ class Interop(unittest.TestCase):
         self.assertIn("OUT hello.txt", run("put", self.payload))
         with open(os.path.join(self.inbox, "hello.txt"), "rb") as a, open(self.payload, "rb") as b:
             self.assertEqual(b.read(), a.read())
+
+    def _make_tree(self, parent):
+        """測試用資料夾：子資料夾、空資料夾、0 位元組檔案、很多小檔案、一個大到手機版會走續傳的檔案。"""
+        top = os.path.join(parent, "Trip")
+        files = {"a.txt": b"hello", "empty.bin": b"", "sub/deeper/b.jpg": os.urandom(70000),
+                 "big.bin": os.urandom(4 * 1024 * 1024 + 123)}
+        for i in range(30):
+            files[f"many/f{i}.txt"] = f"n{i}".encode()
+        for rel, data in files.items():
+            p = os.path.join(top, *rel.split("/"))
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as f:
+                f.write(data)
+        os.makedirs(os.path.join(top, "sub", "empty"))
+        return top
+
+    def _assert_same_tree(self, want, got):
+        self.assertTrue(os.path.isdir(got), got)
+        names = sorted(n for n in os.listdir(got) if not n.endswith(".part"))
+        self.assertEqual(sorted(os.listdir(want)), names)
+        for n in names:
+            a, b = os.path.join(want, n), os.path.join(got, n)
+            if os.path.isdir(a):
+                self._assert_same_tree(a, b)
+            else:
+                with open(a, "rb") as x, open(b, "rb") as y:
+                    self.assertEqual(x.read(), y.read(), n)
+
+    def test_folder_java_client_and_python_server(self):
+        """手機（Java）→ 電腦：整個資料夾傳過去、再整個取回，目錄結構（含空資料夾）不變。"""
+        host = TestHost("pyphone", "PyPC", {"pyphone": self.key}, self.inbox)
+        server = net.Server(host)
+        port = free_port()
+        server.start(port)
+        self.addCleanup(server.stop)
+        time.sleep(0.1)
+        top = self._make_tree(self.share)
+
+        def run(*args):
+            r = subprocess.run(["java", "-cp", self.cp, "com.phoneai.overlay.JavaClient", str(port),
+                                crypto.hexs(self.key)] + list(args), capture_output=True, text=True, timeout=120)
+            self.assertEqual(0, r.returncode, r.stderr)
+            return r.stdout
+
+        self.assertIn("OUT Trip", run("sendfolder", top))
+        self._assert_same_tree(top, os.path.join(self.inbox, "Trip"))
+        self.assertIn("OUT Trip (1)", run("sendfolder", top))   # 同名：另開一個，不混在一起
+        dest = os.path.join(self.tmp, "phone-dl")
+        run("getfolder", top, dest)
+        self._assert_same_tree(top, os.path.join(dest, "Trip"))
+
+    def test_folder_python_client_and_java_server(self):
+        """電腦 → 手機（Java 伺服器）：整個資料夾傳過去、再整個取回。"""
+        port, proc = self.start_java_server()
+        c = net.Client("127.0.0.1", port, "pyphone", "PyPC", self.key)
+        src_parent = tempfile.mkdtemp(dir=self.tmp)
+        top = self._make_tree(src_parent)
+        name, files, size = folder.send(c, folder.scan_local(top))
+        self.assertEqual("Trip", name)
+        self.assertEqual(34, files)
+        self._assert_same_tree(top, os.path.join(self.share, "javainbox", "Trip"))
+        dest = os.path.join(self.tmp, "pc-dl")
+        got, n, _ = folder.fetch(c, folder.scan_remote(c, "javainbox/Trip"), dest)
+        self._assert_same_tree(top, got)
 
     def test_response_key_derivation_matches_java(self):
         """回應金鑰（resp|nonce）、請求金鑰（enc|nonce）與加 dk=1 的網址，兩邊算出來要一樣。"""

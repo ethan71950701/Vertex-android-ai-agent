@@ -133,13 +133,13 @@ public class FileSearchActivity extends Activity {
         searching = false;
         status.setText(rows.isEmpty() ? L.t("沒有找到") : L.t("找到 ") + rows.size() + L.t(" 筆（點一下操作）"));
         for (String[] r : rows) {
-            final boolean isFile = "F".equals(r[0]);
+            final boolean isFile = "F".equals(r[0]), isDir = "D".equals(r[0]);
             LinearLayout card = Ui.card(this, results);
-            if (isFile) {
+            if (isFile || isDir) {
                 card.setClickable(true);
                 card.setBackground(rippleBackground());
             }
-            TextView t = Ui.body(this, r[2]);
+            TextView t = Ui.body(this, (isDir ? L.t("📁 ") : "") + r[2]);
             t.setTextSize(15);
             card.addView(t);
             if (isFile) {
@@ -147,8 +147,45 @@ public class FileSearchActivity extends Activity {
                 try { size = Long.parseLong(r[1]); } catch (NumberFormatException ignored) { }
                 card.addView(Ui.body(this, TransferStore.size(size)));
                 card.setOnClickListener(v -> actionFor(r[2], peer));
+            } else if (isDir) {
+                card.setOnClickListener(v -> folderActionFor(r[2], peer));   // 資料夾：整個傳過去／取回（連子資料夾）
             }
         }
+    }
+
+    /** 點資料夾：本機的要選傳給哪一台；裝置上的就整個取回來。 */
+    private void folderActionFor(final String path, final TransferStore.Peer peer) {
+        if (peer != null) {
+            new MaterialAlertDialogBuilder(this).setMessage(L.t("把整個資料夾（含子資料夾）取回到這支手機的「下載/PhoneAI」？\n") + path)
+                    .setPositiveButton(L.t("取回"), (d, w) -> new Thread(() -> {
+                        try {
+                            String r = FileTools.fetchFolder(this, peer, path);
+                            ui.post(() -> Toast.makeText(this, r, Toast.LENGTH_LONG).show());
+                        } catch (Exception e) {
+                            ui.post(() -> Toast.makeText(this, L.t("取回失敗：") + e.getMessage(), Toast.LENGTH_LONG).show());
+                        }
+                    }).start())
+                    .setNegativeButton(L.t("取消"), null).show();
+            return;
+        }
+        List<TransferStore.Peer> peers = TransferStore.peers(this);
+        if (peers.isEmpty()) {
+            Toast.makeText(this, L.t("還沒有配對過的裝置"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] names = new String[peers.size()];
+        for (int i = 0; i < names.length; i++) names[i] = peers.get(i).name;
+        new MaterialAlertDialogBuilder(this).setTitle(L.t("整個資料夾傳給哪一台")).setItems(names, (d, i) -> {
+            final TransferStore.Peer p = peers.get(i);
+            new Thread(() -> {
+                try {
+                    String r = FileTools.sendFolder(this, p, new File(TransferStore.root(), path));
+                    ui.post(() -> Toast.makeText(this, r, Toast.LENGTH_LONG).show());
+                } catch (Exception e) {
+                    ui.post(() -> Toast.makeText(this, L.t("傳資料夾失敗：") + e.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            }).start();
+        }).setNegativeButton(L.t("取消"), null).show();
     }
 
     /** 點結果：本機的檔案要選傳給哪一台；裝置上的檔案就取回來。 */
