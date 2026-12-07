@@ -94,7 +94,7 @@ public class McpServerCoreTest {
         assertTrue(r.getJSONArray("content").getJSONObject(0).getString("text").contains("boom"));
     }
 
-    @Test public void checkArgsAcceptsValid() {
+    @Test public void checkArgsAcceptsValid() throws Exception {
         assertNull(McpServerCore.checkArgs("swipe", new JSONObject().put("x1", 0).put("y1", 1000).put("x2", 500.5).put("y2", 0)));
         assertNull(McpServerCore.checkArgs("press_key", new JSONObject().put("key", "enter")));
         assertNull(McpServerCore.checkArgs("screen_read", new JSONObject()));
