@@ -8,7 +8,7 @@
 ```
 Claude Desktop／Claude Code（MCP 用戶端）
    │ stdio（一行一則 JSON-RPC）
-PhoneAI.exe --mcp（windows-transfer/phoneai_transfer/mcp_bridge.py）
+PhoneAI-MCP.exe（windows-transfer/run_mcp.py → phoneai_transfer/mcp_bridge.py）
    │ 互傳檔案的連線：POST /v1/mcp?size=N，配對過的長期金鑰簽章、本文與回應 AES-GCM 加密
 手機 TransferServer → RemoteControl（Android）→ McpServerCore（純 Java：initialize、tools/list、tools/call）
 ```
@@ -20,9 +20,10 @@ PhoneAI.exe --mcp（windows-transfer/phoneai_transfer/mcp_bridge.py）
 - 手機：「設定 → 執行任務時 → 讓已配對的電腦遠端操作這支手機（MCP）」，預設關。打開會一起打開互傳檔案，伺服器常駐（通知上有「停止遠端操作」）。
 - 電腦：先用電腦版互傳跟手機配對。Claude Desktop 的 `claude_desktop_config.json`：
   ```json
-  {"mcpServers": {"vertex-phone": {"command": "C:\\路徑\\PhoneAI.exe", "args": ["--mcp"]}}}
+  {"mcpServers": {"vertex-phone": {"command": "C:\\路徑\\PhoneAI-MCP.exe"}}}
   ```
-  配對了好幾台時加 `"--device", "手機名稱"`。Claude Code：`claude mcp add vertex-phone -- C:\路徑\PhoneAI.exe --mcp`。
+  配對了好幾台時加 `"args": ["--device", "手機名稱"]`。Claude Code：`claude mcp add vertex-phone -- C:\路徑\PhoneAI-MCP.exe`。
+- `PhoneAI-MCP.exe` 跟 `PhoneAI.exe` 在同一個 Release（第一次出現在加了它之後的那一版）。`PhoneAI.exe --mcp` 還留著，但它是視窗程式＋單檔，Windows 上被用管線啟動時 stdio 可能接不上，用戶端看到「Connection closed」（2026-12-08 使用者回報）。CI 會用管線送 `initialize` 測兩個 exe，主控台版沒回應就不發布。
 
 ## 工具（座標 0～1000）
 `screen_read`（前景 App＋元件清單）、`screenshot`（JPEG）、`tap`、`long_press`、`swipe`、`type_text`、`press_key`（back／home／enter）、`open_app`、`list_apps`、`run_task`（交給手機自己的自動操作做完整個任務，用手機上的 API Key）。
@@ -43,4 +44,4 @@ PhoneAI.exe --mcp（windows-transfer/phoneai_transfer/mcp_bridge.py）
 ## 限制
 - 手機重開機後要打開 App 一次，伺服器才會再開起來。
 - 低階動作沒有「任務」可以比對，所以敏感字一律問（自動操作裡任務本身提到的字不會問）。
-- 打包成視窗程式的 exe 用 stdio：`mcp_bridge._std_streams` 在 `sys.stdin` 是 None 時直接拿 Windows 標準輸入輸出代碼；Windows 實機未測。
+- 視窗版 `PhoneAI.exe --mcp`：`mcp_bridge._std_streams` 在 `sys.stdin` 是 None 時直接拿 Windows 標準輸入輸出代碼，但單檔視窗版的子行程可能根本沒拿到管線；請用 `PhoneAI-MCP.exe`。

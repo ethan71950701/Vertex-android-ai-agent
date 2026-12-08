@@ -5,6 +5,8 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+- 電腦版多一個 `PhoneAI-MCP.exe`（在 Release 裡）給 Claude Code／Claude Desktop 當 MCP 服務用：原本的 `PhoneAI.exe --mcp` 在 Windows 上可能一連就斷（Connection closed），改用這個就好，指令是 `claude mcp add vertex-phone -- C:\路徑\PhoneAI-MCP.exe`｜The PC release now includes `PhoneAI-MCP.exe` for use as an MCP server in Claude Code / Claude Desktop: `PhoneAI.exe --mcp` could disconnect right away on Windows (Connection closed); use `claude mcp add vertex-phone -- C:\path\PhoneAI-MCP.exe` instead
+
 ## 1.0.1930
 
 - 互傳可以自己選收到的檔案要放在哪個資料夾，也可以開「每次都詢問存放位置」：對方傳來的檔案或資料夾收好後問要存到哪（取消就留在原處），自己取回時先選位置；同名照舊變「名稱 (1)」。手機在互傳頁，電腦版在主視窗上方｜File transfer can now save received files to a folder you choose, and has an "Ask where to save every time" option: after a file or folder arrives you are asked where to put it (cancel keeps it where it is), and when you fetch something you pick the folder first; duplicate names still become "name (1)". On the phone it is on the File transfer page; on the PC it is at the top of the main window

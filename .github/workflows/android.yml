@@ -181,10 +181,42 @@ jobs:
           Start-Process $exe -ArgumentList "--selftest-respawn", $b -Wait
           if ((Wait-Ok $b) -ne "ok") { Write-Error "exe 由舊程式重新啟動失敗（更新後會壞掉）"; exit 1 }
           Write-Host "smoke test ok"
+      # MCP 服務用的主控台版：視窗版單檔 exe 被 MCP 用戶端用管線啟動時 stdio 可能接不上（Connection closed），所以另外打包
+      - name: Build MCP exe (console)
+        run: pyinstaller --noconfirm --onefile --console --name PhoneAI-MCP --exclude-module tkinter run_mcp.py
+      - name: Smoke test MCP over stdio（像 Claude Code 那樣用管線送 initialize，要收到回應）
+        shell: pwsh
+        run: |
+          function Test-Mcp($exe, $argList) {
+            $psi = New-Object System.Diagnostics.ProcessStartInfo $exe
+            foreach ($a in $argList) { $psi.ArgumentList.Add($a) }
+            $psi.UseShellExecute = $false
+            $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+            $psi.CreateNoWindow = $true
+            $p = [System.Diagnostics.Process]::Start($psi)
+            $p.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}')
+            $p.StandardInput.Flush()
+            $t = $p.StandardOutput.ReadLineAsync()
+            $ok = $t.Wait(60000)
+            $line = if ($ok) { $t.Result } else { $null }
+            $p.StandardInput.Close()
+            if (-not $p.WaitForExit(15000)) { $p.Kill() }
+            Write-Host "$exe -> $line"
+            Write-Host ("stderr: " + $p.StandardError.ReadToEnd())
+            return ($line -and $line.Contains('"vertex-phone"'))
+          }
+          $mcp = (Resolve-Path "dist/PhoneAI-MCP.exe").Path
+          if (-not (Test-Mcp $mcp @())) { Write-Error "PhoneAI-MCP.exe 沒有從 stdout 回 initialize"; exit 1 }
+          # 視窗版的 --mcp 只記錄結果（已知可能接不上），不擋發布
+          $gui = (Resolve-Path "dist/PhoneAI互傳.exe").Path
+          if (Test-Mcp $gui @("--mcp")) { Write-Host "windowed --mcp: ok" } else { Write-Host "::warning::視窗版 PhoneAI.exe --mcp 用管線接不上，請用 PhoneAI-MCP.exe" }
+          Write-Host "mcp smoke test ok"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: PhoneAI互傳-windows
-          path: windows-transfer/dist/PhoneAI互傳.exe
+          path: |
+            windows-transfer/dist/PhoneAI互傳.exe
+            windows-transfer/dist/PhoneAI-MCP.exe
           if-no-files-found: error
 
   release:
@@ -213,6 +245,7 @@ jobs:
           sha256sum -c SHA256SUMS.txt   # 兩個 job 之間檔案被換掉或損壞就中止，不發布
           # 電腦版 exe：GitHub 會去掉檔名裡的中文，所以改成英文檔名（電腦版 version.py 的 ASSET_NAME 也是這個）
           cp "../winexe/PhoneAI互傳.exe" ../apk/PhoneAI.exe
+          cp ../winexe/PhoneAI-MCP.exe ../apk/PhoneAI-MCP.exe   # MCP 服務用的主控台版
       # 發布 Release：App 與 update_app.py 都從「最新的 Release」下載，不需要權杖。只在 main 上、且有簽名金鑰時發布。
       - name: Publish release
         env:
@@ -266,7 +299,7 @@ jobs:
           # GitHub 偶爾回 500，或上傳到一半失敗留下半成品（再傳會說「檔案已存在」）：失敗就刪掉這個版本的半成品，等一下再試，最多 3 次
           ok=0
           for attempt in 1 2 3; do
-            if gh release create "$TAG" apk/PhoneAI.apk apk/PhoneAI.exe apk/SHA256SUMS.txt "${EXTRA[@]}" \
+            if gh release create "$TAG" apk/PhoneAI.apk apk/PhoneAI.exe apk/PhoneAI-MCP.exe apk/SHA256SUMS.txt "${EXTRA[@]}" \
                 --target "$GITHUB_SHA" --title "PhoneAI ${SHORT}" --latest \
                 --notes-file "$RUNNER_TEMP/notes.md"; then ok=1; break; fi
             echo "建立 Release 失敗（第 ${attempt} 次），清掉半成品後重試"

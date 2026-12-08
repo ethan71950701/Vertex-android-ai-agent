@@ -20,8 +20,9 @@ GitHub Actions 的 `.github/workflows/android.yml`（`windows` job）會在 Wind
 ## 讓 AI 工具操作手機（MCP）
 手機先打開「設定 → 執行任務時 → 讓已配對的電腦遠端操作這支手機」，電腦跟手機配對好之後，在 Claude Desktop 的設定檔加：
 ```json
-{"mcpServers": {"vertex-phone": {"command": "C:\\路徑\\PhoneAI.exe", "args": ["--mcp"]}}}
+{"mcpServers": {"vertex-phone": {"command": "C:\\路徑\\PhoneAI-MCP.exe"}}}
 ```
+Claude Code：`claude mcp add vertex-phone -- C:\路徑\PhoneAI-MCP.exe`。`PhoneAI-MCP.exe` 跟 `PhoneAI.exe` 放在同一個 Release；它是主控台程式（`run_mcp.py`），視窗版 `PhoneAI.exe --mcp` 被 MCP 用戶端用管線啟動時可能接不上 stdio（Connection closed）。
 配對了好幾台就加 `"--device", "手機名稱"`。詳細見 `docs/MCP_SERVER.md`。
 
 ## 資料位置
