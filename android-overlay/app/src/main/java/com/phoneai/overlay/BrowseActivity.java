@@ -17,7 +17,13 @@ import java.util.List;
 public class BrowseActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private TransferStore.Peer peer;
-    private TransferClient client;
+    private volatile TransferClient client;   // 縮圖的執行緒也會讀
+    private BrowseThumbs thumbs;
+    private boolean grid;   // 大圖模式：圖片、影片排成三欄縮圖（資料夾還是一列一列）
+    private LinearLayout gridRow;   // 大圖模式正在填的那一列
+    private int gridInRow;
+    private com.google.android.material.button.MaterialButton viewBtn;
+    private final Runnable pumpThumbs = () -> { if (thumbs != null) thumbs.pump(); };
     private String path = "";
     private long tapAt;        // 點下去的時間（量從點到畫面出現的總時間）
     private boolean loading;   // 讀取中不接受重複點擊，避免同時發好幾個請求而慢、亂序
@@ -70,12 +76,19 @@ public class BrowseActivity extends Activity {
         }
         Ui.enterSpring(this);
         LinearLayout box = c[0];
+        thumbs = new BrowseThumbs(this, peer.id, () -> client);
+        grid = getSharedPreferences("cfg", MODE_PRIVATE).getBoolean("browse_grid", false);
+        try {
+            Ui.scroller(root).setOnScrollChangeListener((androidx.core.widget.NestedScrollView.OnScrollChangeListener) (v, x, y, ox, oy) -> schedulePump());
+        } catch (Exception ignored) { }
 
         LinearLayout top = Ui.card(this, box);
         where = Ui.body(this, "");
         top.addView(where);
+        viewBtn = Ui.tonal(this, viewLabel(), v -> toggleView());
         Ui.buttons(this, top, Ui.tonal(this, L.t("上一層"), v -> load(parentOf(path))),
-                Ui.tonal(this, L.t("搜尋這台"), v -> { Ui.rememberTap(v); startActivity(new Intent(this, FileSearchActivity.class).putExtra("peer_id", peer.id)); }));
+                Ui.tonal(this, L.t("搜尋這台"), v -> { Ui.rememberTap(v); startActivity(new Intent(this, FileSearchActivity.class).putExtra("peer_id", peer.id)); }),
+                viewBtn);
         sortMode = getSharedPreferences("cfg", MODE_PRIVATE).getInt("browse_sort", BrowseSort.NAME);
         if (sortMode < 0 || sortMode >= BrowseSort.COUNT) sortMode = BrowseSort.NAME;
         sortBtn = Ui.tonal(this, sortLabel(), v -> chooseSort());
@@ -225,14 +238,43 @@ public class BrowseActivity extends Activity {
             shownPath = null;     // 讀完後一定重畫（會排序）
             shownRows = null;
             curRows = null;
-            list.removeAllViews();
-            rendered = 0;
+            clearList();
         }
         for (String[] r : pageRows) {
             if (rendered >= RENDER_BATCH) break;   // 太多的先不畫，讀完排序之後再用「顯示更多」
-            addRowCard(r);
+            addItem(r);
             rendered++;
         }
+        schedulePump();
+    }
+
+    private void clearList() {
+        list.removeAllViews();
+        rendered = 0;
+        gridRow = null;
+        if (thumbs != null) thumbs.reset();
+    }
+
+    /** 等畫面排版好再看哪些縮圖在畫面上（捲動時一直叫也只算一次）。 */
+    private void schedulePump() {
+        ui.removeCallbacks(pumpThumbs);
+        ui.postDelayed(pumpThumbs, 80);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (thumbs != null) thumbs.close();
+        super.onDestroy();
+    }
+
+    private String viewLabel() { return grid ? L.t("清單") : L.t("大圖"); }
+
+    /** 清單 ↔ 大圖：記住選擇，馬上重畫目前的資料夾。 */
+    private void toggleView() {
+        grid = !grid;
+        getSharedPreferences("cfg", MODE_PRIVATE).edit().putBoolean("browse_grid", grid).apply();
+        viewBtn.setText(viewLabel());
+        if (!loading && curRows != null) { shownPath = null; show(path, curRows); }
     }
 
     private void show(String target, List<String[]> rows) {
@@ -245,16 +287,17 @@ public class BrowseActivity extends Activity {
         if (target.equals(shownPath) && BrowseCache.same(sorted, shownRows)) return;   // 重新整理後內容沒變：清單原封不動，不重建（重建會讓畫面瞬間閃一下）
         shownPath = target;
         shownRows = sorted;
-        list.removeAllViews();
-        rendered = 0;
+        clearList();
         renderMore(sorted);
     }
 
     /** 一次只畫一批（幾千個卡片一起畫會卡）；剩下的放在最後一張「顯示更多」。 */
     private void renderMore(List<String[]> remaining) {
         int n = Math.min(RENDER_BATCH, remaining.size());
-        for (int i = 0; i < n; i++) { addRowCard(remaining.get(i)); rendered++; }
+        for (int i = 0; i < n; i++) { addItem(remaining.get(i)); rendered++; }
+        schedulePump();
         if (remaining.size() > n) {
+            gridRow = null;
             final List<String[]> rest = new java.util.ArrayList<>(remaining.subList(n, remaining.size()));
             LinearLayout more = Ui.card(this, list);
             more.setClickable(true);
@@ -264,6 +307,17 @@ public class BrowseActivity extends Activity {
         }
     }
 
+    private void addItem(String[] r) {
+        if (grid && !"D".equals(r[0])) addTile(r);
+        else { gridRow = null; addRowCard(r); }
+    }
+
+    /** 點檔案：圖片先預覽大圖（預覽裡可以接收），其他照舊直接問要不要接收。 */
+    private void openFile(String[] r, String name) {
+        if (BrowseSort.isImage(name) && !thumbs.unsupported()) preview(r, name);
+        else confirmReceive(r[2], name);
+    }
+
     private void addRowCard(String[] r) {
         final boolean folder = "D".equals(r[0]);
         final String name = BrowseSort.nameOf(r);
@@ -271,18 +325,143 @@ public class BrowseActivity extends Activity {
         card.setClickable(true);
         card.setBackground(rippleBackground());          // 按下去會有水波紋，知道有按到
 
-        TextView t = Ui.body(this, (folder ? L.t("📁 ") : L.t("📄 ")) + name);
+        boolean media = BrowseSort.hasThumb(r) && !thumbs.unsupported();
+        LinearLayout text = card;
+        if (media) {   // 圖片、影片：左邊一張小縮圖，右邊是名稱與大小
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            int sz = Ui.dp(this, 56);
+            android.widget.ImageView iv = thumbView();
+            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(sz, sz);
+            ip.rightMargin = Ui.dp(this, 12);
+            row.addView(iv, ip);
+            text = new LinearLayout(this);
+            text.setOrientation(LinearLayout.VERTICAL);
+            row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
+            card.addView(row);
+            thumbs.bind(iv, r);
+        }
+        TextView t = Ui.body(this, (folder ? L.t("📁 ") : media ? "" : L.t("📄 ")) + name);
         t.setTextSize(16);
         t.setPadding(0, 0, 0, 0);
-        card.addView(t);
+        text.addView(t);
         String when = BrowseSort.when(BrowseSort.timeOf(r));
         String info = folder ? when : TransferStore.size(BrowseSort.sizeOf(r)) + (when.isEmpty() ? "" : "　" + when);
-        if (!info.isEmpty()) card.addView(Ui.body(this, info));
+        if (!info.isEmpty()) text.addView(Ui.body(this, info));
         card.setOnClickListener(v -> {
             if (folder) load(r[2]);
-            else confirmReceive(r[2], name);
+            else openFile(r, name);
         });
         if (folder) card.setOnLongClickListener(v -> { confirmReceiveFolder(r[2]); return true; });   // 長按資料夾：整個接收
+    }
+
+    /** 圓角、淡色底的縮圖格（圖還沒來之前看得到一個灰框）。 */
+    private android.widget.ImageView thumbView() {
+        android.widget.ImageView iv = new android.widget.ImageView(this);
+        iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(Ui.attr(this, com.google.android.material.R.attr.colorSurfaceContainerHighest));
+        bg.setCornerRadius(Ui.dp(this, 10));
+        iv.setBackground(bg);
+        iv.setClipToOutline(true);
+        return iv;
+    }
+
+    /** 正方形的 ImageView（寬度由欄寬決定，高度跟著一樣）。 */
+    private static final class SquareImage extends android.widget.ImageView {
+        SquareImage(android.content.Context c) { super(c); }
+        @Override protected void onMeasure(int w, int h) { super.onMeasure(w, w); }
+    }
+
+    /** 大圖模式：三欄格子，圖片、影片顯示縮圖，其他檔案顯示圖示；底下一行檔名。 */
+    private void addTile(String[] r) {
+        final String name = BrowseSort.nameOf(r);
+        if (gridRow == null || gridInRow >= 3) {
+            gridRow = new LinearLayout(this);
+            gridRow.setOrientation(LinearLayout.HORIZONTAL);
+            gridRow.setWeightSum(3);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = Ui.dp(this, 4);
+            list.addView(gridRow, lp);
+            gridInRow = 0;
+        }
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setBackground(rippleBackground());
+        tile.setClickable(true);
+        int m = Ui.dp(this, 3);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1);
+        tp.setMargins(m, 0, m, 0);
+        gridRow.addView(tile, tp);
+        gridInRow++;
+
+        android.widget.ImageView iv = new SquareImage(this);
+        android.widget.ImageView look = thumbView();
+        iv.setScaleType(look.getScaleType());
+        iv.setBackground(look.getBackground());
+        iv.setClipToOutline(true);
+        tile.addView(iv, new LinearLayout.LayoutParams(-1, -2));
+        if (BrowseSort.hasThumb(r) && !thumbs.unsupported()) thumbs.bind(iv, r);
+        else {   // 不是圖片：格子中間放一個大圖示
+            iv.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+            iv.setImageDrawable(new EmojiDrawable(BrowseSort.hasThumb(r) ? "🖼" : "📄", Ui.dp(this, 36)));
+        }
+        TextView t = Ui.body(this, name);
+        t.setTextSize(12);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);   // 檔名常常是前面一樣、後面編號不同：留頭尾
+        t.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 6));
+        tile.addView(t);
+        tile.setOnClickListener(v -> openFile(r, name));
+    }
+
+    /** 把一個 emoji 畫成圖（非圖片檔的格子用）。 */
+    private static final class EmojiDrawable extends android.graphics.drawable.Drawable {
+        private final String s;
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        EmojiDrawable(String s, int px) { this.s = s; p.setTextSize(px); p.setTextAlign(android.graphics.Paint.Align.CENTER); }
+        @Override public void draw(android.graphics.Canvas c) {
+            android.graphics.Rect b = getBounds();
+            android.graphics.Paint.FontMetrics fm = p.getFontMetrics();
+            c.drawText(s, b.exactCenterX(), b.exactCenterY() - (fm.ascent + fm.descent) / 2, p);
+        }
+        @Override public int getIntrinsicWidth() { return (int) (p.getTextSize() * 1.3f); }
+        @Override public int getIntrinsicHeight() { return (int) (p.getTextSize() * 1.3f); }
+        @Override public void setAlpha(int a) { p.setAlpha(a); }
+        @Override public void setColorFilter(android.graphics.ColorFilter f) { p.setColorFilter(f); }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    /** 預覽大圖：先放已有的小縮圖，再向對方要一張跟螢幕差不多大的；可以直接按「接收」。 */
+    private void preview(String[] r, String name) {
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        int pad = Ui.dp(this, 16);
+        v.setPadding(pad, Ui.dp(this, 8), pad, 0);
+        final android.widget.ImageView iv = new android.widget.ImageView(this);
+        iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        android.graphics.Bitmap small = thumbs.cached(r);
+        if (small != null) iv.setImageBitmap(small);
+        v.addView(iv, new LinearLayout.LayoutParams(-1, (int) (dm.heightPixels * 0.6f)));
+        String when = BrowseSort.when(BrowseSort.timeOf(r));
+        final TextView info = Ui.body(this, TransferStore.size(BrowseSort.sizeOf(r)) + (when.isEmpty() ? "" : "　" + when) + "\n" + L.t("載入大圖中…"));
+        info.setPadding(0, Ui.dp(this, 8), 0, 0);
+        v.addView(info);
+        final androidx.appcompat.app.AlertDialog d = new MaterialAlertDialogBuilder(this).setTitle(name).setView(v)
+                .setPositiveButton(L.t("接收"), (x, w) -> confirmReceive(r[2], name))
+                .setNegativeButton(L.t("關閉"), null).show();
+        final String base = TransferStore.size(BrowseSort.sizeOf(r)) + (when.isEmpty() ? "" : "　" + when);
+        final int max = Math.min(2048, Math.max(dm.widthPixels, dm.heightPixels));
+        new Thread(() -> {
+            try {
+                android.graphics.Bitmap big = thumbs.large(r[2], max);
+                ui.post(() -> { if (d.isShowing()) { iv.setImageBitmap(big); info.setText(base); } });
+            } catch (Exception e) {
+                ui.post(() -> { if (d.isShowing()) info.setText(base + "\n" + L.t("大圖載入失敗：") + e.getMessage()); });
+            }
+        }, "thumb-preview").start();
     }
 
     private String sortLabel() { return L.t("排序：") + sortName(sortMode); }

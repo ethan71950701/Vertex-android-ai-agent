@@ -358,7 +358,14 @@ final class TransferClient {
 
     long lastTookMs() { return lastTook.get(); }
 
+    /** 圖片／影片的縮圖（JPEG，長邊最多 max 像素）。對方不支援（舊版）丟「404 unknown」，做不出縮圖丟「404 no thumb」。 */
+    byte[] thumb(String path, int max) throws IOException { return getBytes("/v1/thumb?path=" + enc(path) + "&s=" + max); }
+
     private String getText(String target) throws IOException {
+        return new String(getBytes(target), StandardCharsets.UTF_8);
+    }
+
+    private byte[] getBytes(String target) throws IOException {
         try (Socket s = open()) {
             OutputStream out = s.getOutputStream();
             String nonce = writeHead(out, "GET", target);
@@ -369,7 +376,7 @@ final class TransferClient {
             try { if (rh.get("x-took") != null) took = Long.parseLong(rh.get("x-took").trim()); } catch (NumberFormatException ignored) { }
             lastTook.set(took);
             try (InputStream body = new TransferCrypto.OpenedIn(in, respKeyFor(rh, nonce))) {
-                return new String(readAll(body), StandardCharsets.UTF_8);
+                return readAll(body);
             }
         }
     }

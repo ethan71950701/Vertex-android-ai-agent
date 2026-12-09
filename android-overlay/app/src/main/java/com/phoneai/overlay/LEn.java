@@ -2012,5 +2012,11 @@ final class LEn {
         m.put("變更資料夾", "Change folder");
         m.put("開著時：對方傳來的檔案或資料夾先收進上面的資料夾，收完再問你要存到哪（取消就留在原處）；自己取回時先選位置。", "When on: files or folders sent to this phone are received into the folder above first, then you're asked where to save them (cancel keeps them there); when you fetch something, you pick the folder first.");
         m.put("下載/PhoneAI", "Download/PhoneAI");
+        m.put("大圖", "Grid");
+        m.put("清單", "List");
+        m.put("載入大圖中…", "Loading full image…");
+        m.put("大圖載入失敗：", "Couldn't load full image: ");
+        m.put("圖片讀不出來", "Can't read the image");
+        m.put("還沒連上對方", "Not connected to the other device yet");
     }
 }

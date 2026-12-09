@@ -27,7 +27,7 @@
 ## 傳輸
 - 探索：`NsdManager`（mDNS）服務類型 `_phoneai._tcp`；找不到時可以手動輸入 IP。
 - 協定：App 內建一個只在「總開關開啟」時才監聽的小伺服器（只綁區網位址）。
-  - `GET /v1/list?path=…`（可加 `&off=0&n=60` 分頁：回第 off 項起 n 項、依檔名，最後多一行 `#\t總數`；沒有這行就是舊版一次回完整份）、`GET /v1/find?name=…`、`GET /v1/file?path=…`、`PUT /v1/file?path=…`
+  - `GET /v1/list?path=…`（可加 `&off=0&n=60` 分頁：回第 off 項起 n 項、依檔名，最後多一行 `#\t總數`；沒有這行就是舊版一次回完整份）、`GET /v1/find?name=…`、`GET /v1/thumb?path=…&s=256`（圖片／影片的縮圖 JPEG，長邊 64～2048；做不出來回 404 `no thumb`，舊版回 404 `unknown`；手機用系統 `ThumbnailUtils`，電腦版用 Pillow、只做圖片）、`GET /v1/file?path=…`、`PUT /v1/file?path=…`
   - 每個請求帶：裝置 id、時間戳、隨機數、HMAC-SHA256 簽章（用長期金鑰）；時間差超過 30 秒或隨機數重複就拒絕（防重送）。
   - 檔案內容用 AES-GCM 分段加密（每段 64 KB，金鑰由長期金鑰與隨機數衍生）。
 - 接收的檔案預設放在 `/sdcard/Download/PhoneAI/`（電腦版是 `下載\PhoneAI`）；兩邊都可以在互傳頁改成別的資料夾（手機限 /sdcard 裡、不能是 `Android/`）。開「每次都詢問存放位置」時，對方推過來的東西照常先收進收件匣，同一台安靜 3 秒（整個資料夾算一項）後問要搬到哪，同名用「名稱 (1)」；自己取回時先選位置。協定沒變。實作：`SaveDest.java`／`savedest.py`。

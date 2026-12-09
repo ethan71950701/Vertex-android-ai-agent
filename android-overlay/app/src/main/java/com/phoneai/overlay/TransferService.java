@@ -181,6 +181,8 @@ public class TransferService extends Service {
 
             @Override public String mcp(String peerId, String body) { return RemoteControl.handle(c, peerId, body); }
 
+            @Override public byte[] thumb(File f, int max) { return Thumbs.make(f, max); }
+
             @Override public void serverError(String peerId, String what) {
                 TransferStore.log(c, TransferStore.nameOf(c, peerId) + " → " + what);
                 LifeLog.add(c, "互傳伺服器出錯：" + what);

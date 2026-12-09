@@ -5,6 +5,8 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+- 互傳瀏覽對方資料夾時，圖片和影片會顯示縮圖；新增「大圖」模式（三欄縮圖），點圖片可以先看大圖再決定要不要接收（對方也要更新到這一版）｜When browsing a paired device, photos and videos now show thumbnails; new "Grid" view (three-column thumbnails), and tapping a photo shows it full size before you receive it (the other device needs this version too)
+
 ## 1.0.1932
 
 - 電腦版多一個 `PhoneAI-MCP.exe`（在 Release 裡）給 Claude Code／Claude Desktop 當 MCP 服務用：原本的 `PhoneAI.exe --mcp` 在 Windows 上可能一連就斷（Connection closed），改用這個就好，指令是 `claude mcp add vertex-phone -- C:\路徑\PhoneAI-MCP.exe`｜The PC release now includes `PhoneAI-MCP.exe` for use as an MCP server in Claude Code / Claude Desktop: `PhoneAI.exe --mcp` could disconnect right away on Windows (Connection closed); use `claude mcp add vertex-phone -- C:\path\PhoneAI-MCP.exe` instead

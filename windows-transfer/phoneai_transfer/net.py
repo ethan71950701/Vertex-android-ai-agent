@@ -119,15 +119,22 @@ class Client:
         return h
 
     def _get_text(self, target):
+        return self._get_bytes(target).decode("utf-8")
+
+    def _get_bytes(self, target):
         s = self._open()
         try:
             nonce, head = self._head("GET", target)
             s.sendall(head)
             f = s.makefile("rb")
             h = self._status(f)
-            return crypto.SealedReader(f, self._resp_key(h, nonce)).read().decode("utf-8")
+            return crypto.SealedReader(f, self._resp_key(h, nonce)).read()
         finally:
             s.close()
+
+    def thumb(self, path, max_side=256):
+        """對方圖片的縮圖（JPEG bytes）。舊版對方丟「404 unknown」，不是圖片丟「404 no thumb」。"""
+        return self._get_bytes("/v1/thumb?path=" + _enc(path) + f"&s={max_side}")
 
     def ping(self):
         t = self._get_text("/v1/ping")
@@ -492,6 +499,16 @@ class Server:
             if off == 0:
                 self.host.event(peer_id, "list", d, 0)   # 分頁讀取只記第一頁
             self._send_text(conn, key, nonce, _listing(d, off, n))
+        elif path == "/v1/thumb":   # 手機瀏覽電腦時的縮圖與預覽：一張小 JPEG，不記紀錄
+            p = _resolve(params.get("path", ""))
+            if not os.path.isfile(p):
+                self._reply(conn, 404, "not a file")
+                return
+            jpg = make_thumb(p, max(64, min(2048, _int_param(params.get("s"), 256))))
+            if jpg is None:
+                self._reply(conn, 404, "no thumb")
+                return
+            self._send_bytes(conn, key, nonce, jpg)
         elif path == "/v1/find":
             q = params.get("name", "")
             self.host.event(peer_id, "find", q, 0)
@@ -542,11 +559,14 @@ class Server:
         return crypto.enc_key(key, nonce), ""
 
     def _send_text(self, conn, key, nonce, text):
+        self._send_bytes(conn, key, nonce, text.encode("utf-8"))
+
+    def _send_bytes(self, conn, key, nonce, body):
         rk, extra = self._resp(key, nonce)
         conn.sendall(f"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n{extra}Connection: close\r\n\r\n".encode("latin-1"))
         w = conn.makefile("wb")
         sealed = crypto.SealedWriter(w, rk)
-        sealed.write(text.encode("utf-8"))
+        sealed.write(body)
         sealed.close()
         w.flush()
 
@@ -911,6 +931,32 @@ def _unique(folder, name):
         if not os.path.exists(dest):
             return dest
     return os.path.join(folder, f"{stem}-{int(time.time())}{ext}")
+
+
+THUMB_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
+
+
+def make_thumb(path, max_side):
+    """圖片的縮圖（JPEG bytes，長邊不超過 max_side，照 EXIF 轉正）；不是圖片或讀不出來回 None。"""
+    if os.path.splitext(path)[1].lower() not in THUMB_EXT:
+        return None
+    try:
+        import io
+        from PIL import Image, ImageOps
+        with Image.open(path) as im:
+            im.draft("RGB", (max_side, max_side))   # JPEG 直接用縮小的解碼，大照片也快
+            im = ImageOps.exif_transpose(im)
+            im.thumbnail((max_side, max_side))
+            if im.mode not in ("RGB", "L"):
+                bg = Image.new("RGB", im.size, (255, 255, 255))
+                rgba = im.convert("RGBA")
+                bg.paste(rgba, mask=rgba.split()[3])
+                im = bg
+            out = io.BytesIO()
+            im.save(out, "JPEG", quality=85 if max_side > 512 else 75)
+            return out.getvalue()
+    except Exception:
+        return None
 
 
 def _resolve(path):

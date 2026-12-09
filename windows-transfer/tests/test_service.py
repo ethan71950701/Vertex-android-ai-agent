@@ -86,6 +86,23 @@ class ServiceFlow(unittest.TestCase):
         self.assertEqual("data.bin", saved)
         self.assertTrue(os.path.exists(os.path.join(self.a.store.inbox(), "data.bin")))
 
+    def test_thumbnail_of_image(self):
+        import io
+        from PIL import Image
+        self._pair()
+        c = net.Client("127.0.0.1", self.a.port, self.b.store.my_id(), self.b.store.my_name(),
+                       self.b.store.key_of(self.a.store.my_id()))
+        pic = os.path.join(self.share, "photo.PNG")
+        Image.new("RGBA", (1000, 500), (10, 200, 30, 128)).save(pic)
+        with Image.open(io.BytesIO(c.thumb(pic, 256))) as im:
+            self.assertEqual("JPEG", im.format)
+            self.assertEqual((256, 128), im.size)
+        with Image.open(io.BytesIO(c.thumb(pic, 5000))) as im:   # 上限 2048，原圖比較小就不放大
+            self.assertEqual((1000, 500), im.size)
+        with self.assertRaises(IOError) as e:
+            c.thumb(self.payload)   # 不是圖片
+        self.assertIn("404", str(e.exception))
+
     def test_unpaired_device_is_refused(self):
         c = net.Client("127.0.0.1", self.a.port, "stranger", "X", os.urandom(32))
         with self.assertRaises(IOError):

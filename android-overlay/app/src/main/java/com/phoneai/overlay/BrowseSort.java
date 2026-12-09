@@ -51,4 +51,28 @@ final class BrowseSort {
         if (millis <= 0) return "";
         return new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new Date(millis));
     }
+
+    private static final String[] IMAGE_EXT = {"jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif"};
+    private static final String[] VIDEO_EXT = {"mp4", "m4v", "mov", "mkv", "webm", "3gp", "avi"};
+
+    private static boolean hasExt(String name, String[] exts) {
+        int d = name == null ? -1 : name.lastIndexOf('.');
+        if (d < 0 || d == name.length() - 1) return false;
+        String e = name.substring(d + 1).toLowerCase(Locale.ROOT);
+        for (String x : exts) if (x.equals(e)) return true;
+        return false;
+    }
+
+    /** 看副檔名是不是圖片（瀏覽時顯示縮圖、點了可以預覽大圖）。 */
+    static boolean isImage(String name) { return hasExt(name, IMAGE_EXT); }
+
+    /** 看副檔名是不是影片（瀏覽時顯示縮圖；點了照舊是接收）。 */
+    static boolean isVideo(String name) { return hasExt(name, VIDEO_EXT); }
+
+    /** 這一列是要顯示縮圖的檔案（不是資料夾，而且是圖片或影片）。 */
+    static boolean hasThumb(String[] r) {
+        if ("D".equals(r[0])) return false;
+        String n = nameOf(r);
+        return isImage(n) || isVideo(n);
+    }
 }

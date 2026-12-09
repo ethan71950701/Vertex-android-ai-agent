@@ -69,6 +69,8 @@ final class TransferServer {
         default boolean fcmSetupOffer(String peerId, String configJson, String keyJson) { return false; }
         /** 已驗證的對方送來一則 MCP（JSON-RPC）訊息：回傳回應（通知回空字串）；遠端操作沒開回 null（回 403）。可能要等確認框或自動操作做完（很久）。 */
         default String mcp(String peerId, String body) { return null; }
+        /** 圖片／影片的縮圖（JPEG，長邊不超過 max 像素）；做不出來（不是圖、格式不支援）回 null（回 404）。 */
+        default byte[] thumb(File f, int max) { return null; }
     }
 
     /** 接收端的使用者按了「停止」（keep=false）或「暫停」（keep=true）：host.progress 丟這個，伺服器會明確告訴對方，對方就不會當成斷線一直重試。 */
@@ -264,6 +266,16 @@ final class TransferServer {
                     sendText(out, au, body, "X-Took: " + (System.currentTimeMillis() - reqStart) + "\r\n");
                     break;
                 }
+                case "/v1/thumb": {   // 瀏覽時的縮圖與預覽：只回一張小 JPEG，不記紀錄（一個資料夾幾百張，紀錄會被洗掉）
+                    File f = resolve(params.get("path"));
+                    if (!f.isFile()) { reply(out, 404, "not a file"); return; }
+                    int max = Math.max(64, Math.min(2048, intParam(params.get("s"), 256)));
+                    byte[] jpg = null;
+                    try { jpg = host.thumb(f, max); } catch (Exception ignored) { }
+                    if (jpg == null) { reply(out, 404, "no thumb"); return; }
+                    sendBytes(out, au, jpg, "");
+                    break;
+                }
                 case "/v1/find": {
                     String name = params.get("name");
                     host.event(au.peer, "find", name == null ? "" : name, 0);
@@ -434,9 +446,13 @@ final class TransferServer {
     private static void sendText(OutputStream out, Auth au, String text) throws IOException { sendText(out, au, text, ""); }
 
     private static void sendText(OutputStream out, Auth au, String text, String extraHeaders) throws IOException {
+        sendBytes(out, au, text.getBytes(StandardCharsets.UTF_8), extraHeaders);
+    }
+
+    private static void sendBytes(OutputStream out, Auth au, byte[] body, String extraHeaders) throws IOException {
         out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n" + au.dkHeader() + extraHeaders + "Connection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
         try (TransferCrypto.SealedOut so = new TransferCrypto.SealedOut(out, au.respKey())) {
-            so.write(text.getBytes(StandardCharsets.UTF_8));
+            so.write(body);
         }
         out.flush();
     }
