@@ -35,7 +35,7 @@ final class SmtpMail {
                 + "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + b64 + "\r\n";
     }
 
-    private static String reply(BufferedReader in, String expect) throws Exception {
+    private static String reply(BufferedReader in, String expect, int pwLen) throws Exception {
         String line, last;
         do {   // 多行回應：前面幾行是「250-」，最後一行是「250 」
             line = in.readLine();
@@ -43,7 +43,7 @@ final class SmtpMail {
             last = line;
         } while (line.length() >= 4 && line.charAt(3) == '-');
         if (!last.startsWith(expect)) {
-            if (last.startsWith("535")) throw new java.io.IOException("Gmail 拒絕登入：帳號或應用程式密碼不對（寄信帳號要開兩步驟驗證才能產生應用程式密碼）");
+            if (last.startsWith("535")) throw new java.io.IOException("Gmail 拒絕登入：帳號或應用程式密碼不對（目前密碼 " + pwLen + " 碼，應該是 16 碼；寄信帳號要開兩步驟驗證才能產生應用程式密碼）");
             throw new java.io.IOException("SMTP 回應錯誤：" + (last.length() > 80 ? last.substring(0, 80) : last));
         }
         return last;
@@ -55,15 +55,15 @@ final class SmtpMail {
     }
 
     static void converse(BufferedReader in, OutputStream out, String user, String pw, String to, String msg) throws Exception {
-        reply(in, "220");
-        cmd(out, "EHLO vertex.local"); reply(in, "250");
+        reply(in, "220", pw.length());
+        cmd(out, "EHLO vertex.local"); reply(in, "250", pw.length());
         String auth = java.util.Base64.getEncoder().encodeToString(("\0" + user + "\0" + pw).getBytes(StandardCharsets.UTF_8));
-        cmd(out, "AUTH PLAIN " + auth); reply(in, "235");
-        cmd(out, "MAIL FROM:<" + user + ">"); reply(in, "250");
-        cmd(out, "RCPT TO:<" + to + ">"); reply(in, "250");
-        cmd(out, "DATA"); reply(in, "354");
+        cmd(out, "AUTH PLAIN " + auth); reply(in, "235", pw.length());
+        cmd(out, "MAIL FROM:<" + user + ">"); reply(in, "250", pw.length());
+        cmd(out, "RCPT TO:<" + to + ">"); reply(in, "250", pw.length());
+        cmd(out, "DATA"); reply(in, "354", pw.length());
         out.write(dotStuff(msg).getBytes(StandardCharsets.UTF_8));
-        cmd(out, "."); reply(in, "250");
+        cmd(out, "."); reply(in, "250", pw.length());
         try { cmd(out, "QUIT"); } catch (Exception ignored) { }
     }
 

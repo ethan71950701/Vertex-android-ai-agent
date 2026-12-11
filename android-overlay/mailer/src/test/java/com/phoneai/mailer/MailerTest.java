@@ -21,6 +21,10 @@ public class MailerTest {
         assertFalse(Mailer.isProtected("LINE", "jp.naver.line.android"));
     }
 
+    @Test public void cleansAppPasswordSpacesIncludingNonBreaking() {
+        assertEquals("abcdefghijklmnop", Mailer.cleanPassword("abcd\u00a0efgh ijkl\u202fmnop\n"));
+    }
+
     @Test public void trimKeepsNewest() throws Exception {
         JSONArray a = new JSONArray();
         for (int i = 0; i < 5; i++) a.put(new JSONObject().put("i", i));

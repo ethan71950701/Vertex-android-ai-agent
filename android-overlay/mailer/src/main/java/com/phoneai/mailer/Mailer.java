@@ -52,10 +52,13 @@ final class Mailer {
         catch (Exception e) { return ""; }
     }
 
+    /** 應用程式密碼只有英數字：Google 顯示時的空格可能是特殊空白（不換行空格等），一律去掉所有非英數字元。 */
+    static String cleanPassword(String pw) { return pw == null ? "" : pw.replaceAll("[^A-Za-z0-9]", ""); }
+
     static void savePassword(Context c, String pw) {
         try {
             File f = pwFile(c);
-            java.nio.file.Files.write(f.toPath(), pw.replaceAll("\\s+", "").getBytes(StandardCharsets.UTF_8));   // Google 顯示的應用程式密碼有空格，去掉
+            java.nio.file.Files.write(f.toPath(), cleanPassword(pw).getBytes(StandardCharsets.UTF_8));   // Google 顯示的應用程式密碼有空格，去掉
             f.setReadable(false, false); f.setWritable(false, false);
             f.setReadable(true, true); f.setWritable(true, true);
         } catch (Exception ignored) { }
