@@ -212,7 +212,13 @@ final class Mailer {
     }
 
     /** 回傳 null 表示成功（或沒有東西可寄），否則是失敗原因（也存起來給畫面看）。 */
+    private static final Object SEND_LOCK = new Object();
+
     static String sendNow(Context c) {
+        synchronized (SEND_LOCK) { return sendNowLocked(c); }   // 通知存取服務和排程可能同時來寄：一次只寄一封，免得同一批寄兩次
+    }
+
+    private static String sendNowLocked(Context c) {
         JSONArray all;
         synchronized (LOCK) { all = readBuf(c); }
         if (all.length() == 0) return null;
