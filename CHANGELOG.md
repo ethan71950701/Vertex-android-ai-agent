@@ -5,6 +5,8 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+## 1.0.1942
+
 - 修正「Vertex 通知信」自己不會寄信：寄信改由通知存取服務自己計時（記到通知後約 2 分鐘寄出、失敗 5 分鐘後重試），不再只靠常被省電模式延後的系統排程｜Fix: Vertex Notification Mailer not sending on its own. Sending is now timed inside the notification listener service (about 2 minutes after a notification is recorded, retry after 5 minutes on failure) instead of relying only on the system job, which battery saving often delays
 
 ## 1.0.1941
