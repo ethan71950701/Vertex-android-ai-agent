@@ -27,6 +27,9 @@ public class ConfirmActivity extends Activity {
     private static final java.util.concurrent.atomic.AtomicLong SEQ = new java.util.concurrent.atomic.AtomicLong();
     private static final java.util.concurrent.ConcurrentHashMap<Long, Req> REQS = new java.util.concurrent.ConcurrentHashMap<>();
 
+    /** 有沒有確認框正在等使用者回答（遠端操作在這段時間一律不執行，免得遠端自己去按「是」）。 */
+    static boolean anyOpen() { return !REQS.isEmpty(); }
+
     static Req newRequest() {
         Req r = new Req(SEQ.incrementAndGet());
         REQS.put(r.id, r);
@@ -102,8 +105,21 @@ public class ConfirmActivity extends Activity {
                 .setPositiveButton(L.t("是"), (d, w) -> done(1))
                 .setNegativeButton(L.t("否"), (d, w) -> done(0));
         if (getIntent().getBooleanExtra("skip", false)) b2.setNeutralButton(L.t("是，這個任務內不再問"), (d, w) -> done(2));   // 只有低風險的確認才有這一顆（付款、密碼、驗證碼、刪除、受保護的 App 一律每次都問）
-        b2.show();
+        guardButtons(b2.show());
         req.shown.countDown();
+    }
+
+    /**
+     * 對話框是自己的一個視窗：上面 Activity 的 dispatchTouchEvent 收不到按鈕上的觸控，所以防誤按要直接裝在按鈕上。
+     * AI 剛送出觸控的一小段時間內，按鈕不接受觸控（AI 或遠端的點擊不能替使用者按「是」）。
+     */
+    private static void guardButtons(androidx.appcompat.app.AlertDialog d) {
+        if (d == null) return;
+        android.view.View.OnTouchListener block = (v, ev) -> AgentLoop.injectedRecently();   // 回傳 true＝吃掉這次觸控
+        for (int which : new int[]{android.content.DialogInterface.BUTTON_POSITIVE, android.content.DialogInterface.BUTTON_NEGATIVE, android.content.DialogInterface.BUTTON_NEUTRAL}) {
+            android.widget.Button b = d.getButton(which);
+            if (b != null) b.setOnTouchListener(block);
+        }
     }
 
     private void done(int r) {

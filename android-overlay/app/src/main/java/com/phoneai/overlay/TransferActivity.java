@@ -43,7 +43,7 @@ public class TransferActivity extends Activity {
                 render();
             }
             TransferService.Pending p = TransferService.pending;
-            String key = p == null ? "" : p.peerId + p.state;
+            String key = p == null ? "" : System.identityHashCode(p) + p.peerId + p.state;   // 換了一筆請求（同一個 id 也算）就重新跳核對框
             if (!key.equals(shownPending)) {
                 shownPending = key;
                 if (p != null && "waiting".equals(p.state)) askMatch(p);
@@ -369,8 +369,8 @@ public class TransferActivity extends Activity {
         tint(new MaterialAlertDialogBuilder(this).setCancelable(false)
                 .setTitle(L.t("確認碼：") + p.sas)
                 .setMessage(L.t("「") + p.name + L.t("」想配對。對方的畫面上是同一組數字嗎？"))
-                .setPositiveButton(L.t("相符"), (d, w) -> { TransferService.acceptPending(this); shownPending = ""; render(); })
-                .setNegativeButton(L.t("不相符"), (d, w) -> { TransferService.rejectPending(); shownPending = ""; render(); })
+                .setPositiveButton(L.t("相符"), (d, w) -> { TransferService.acceptPending(this, p); shownPending = ""; render(); })
+                .setNegativeButton(L.t("不相符"), (d, w) -> { TransferService.rejectPending(p); shownPending = ""; render(); })
         ).show();
     }
 

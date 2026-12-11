@@ -198,12 +198,36 @@ final class Mailer {
 
     // ---- 遮蔽與保護 ----
 
-    /** 遮掉看起來像驗證碼的數字（句子裡有驗證碼、OTP、code、密碼這類字時，4～8 位數字一律遮掉）。 */
-    static String redact(String t) {
-        if (t == null) return "";
-        if (t.matches("(?is).*(驗證碼|验证码|認證碼|认证码|驗證|密碼|密码|一次性|otp|passcode|verification|security code|\\bcode\\b).*"))
-            t = t.replaceAll("(?<!\\d)\\d{4,8}(?!\\d)", "[已遮蔽]");
-        return t;
+    /** 這則通知裡有沒有提到驗證碼、密碼這類字（標題和內容合起來看）。 */
+    private static final Pattern CODE_WORD = Pattern.compile(
+            "驗證碼|验证码|認證碼|认证码|驗證|验证|密碼|密码|一次性|安全碼|安全码|登入碼|登录码|確認碼|确认码|動態碼|动态码|otp|passcode|verification|security code|\\bcode\\b|\\bpin\\b",
+            Pattern.CASE_INSENSITIVE);
+    /**
+     * 4～8 位、前後沒有接其他數字的數字。日期（2026-12-11、12/11/2026）、時間、小數與版本號（1.0.1941）不算：
+     * 前面是「數字-」「數字/」「數字.」「數字:」，或後面接「-數字」「/數字」「.數字」「:數字」的都跳過。句尾的句點不影響（「123456.」照樣遮）。
+     */
+    private static final Pattern CODE_DIGITS = Pattern.compile("(?<!\\d)(?<!\\d[-/.:])\\d{4,8}(?!\\d)(?![-/.:]\\d)");
+
+    /** 只有一段文字時的遮蔽（標題、內容分開的請用兩個參數的版本）。 */
+    static String redact(String t) { return redact(t, "")[0]; }
+
+    /**
+     * 遮掉看起來像驗證碼的數字：標題或內容任一處提到驗證碼、OTP、code、密碼這類字時，兩邊的 4～8 位數字都遮掉（日期、時間、版本號除外）。
+     * 以前標題、內容分開判斷：標題寫「驗證碼」、內容只有「123456」時反而不會遮。回傳 {標題, 內容}。
+     */
+    static String[] redact(String title, String text) {
+        String t = title == null ? "" : title, x = text == null ? "" : text;
+        if (!CODE_WORD.matcher(t + "\n" + x).find()) return new String[]{t, x};
+        return new String[]{CODE_DIGITS.matcher(t).replaceAll("[已遮蔽]"), CODE_DIGITS.matcher(x).replaceAll("[已遮蔽]")};
+    }
+
+    /**
+     * 是不是本 App 自己寄出的信所跳的通知（例如手機上 Gmail 收到摘要信時的通知）。這種不能記：
+     * 不然每寄一封摘要，Gmail 就跳一則通知，下一輪又把它寄出去，變成每 5 分鐘自己寄信給自己、永遠停不下來。
+     */
+    static boolean isOwnMail(String title, String text) {
+        String all = (title == null ? "" : title) + "\n" + (text == null ? "" : text);
+        return all.contains("[Vertex] 通知摘要") || all.contains("【Vertex 手機通知摘要】") || all.contains("[Vertex] 測試信");
     }
 
     static boolean isProtected(String label, String pkg) {
@@ -232,8 +256,11 @@ final class Mailer {
             CharSequence title = n.extras.getCharSequence(Notification.EXTRA_TITLE);
             CharSequence text = n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
             if (text == null) text = n.extras.getCharSequence(Notification.EXTRA_TEXT);
-            String tt = title == null ? "" : redact(title.toString());
-            String tx = text == null ? "" : redact(text.toString().replaceAll("\\s+", " ").trim());
+            String rawTitle = title == null ? "" : title.toString();
+            String rawText = text == null ? "" : text.toString().replaceAll("\\s+", " ").trim();
+            if (isOwnMail(rawTitle, rawText)) return;   // 自己寄的摘要信跳的通知：記了會無限循環
+            String[] red = redact(rawTitle, rawText);
+            String tt = red[0], tx = red[1];
             if (tt.isEmpty() && tx.isEmpty()) return;
             if (tx.length() > MAX_TEXT) tx = tx.substring(0, MAX_TEXT) + "…";
             JSONObject o = new JSONObject().put("app", app).put("t", sbn.getPostTime()).put("title", tt).put("text", tx);

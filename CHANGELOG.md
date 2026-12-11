@@ -5,6 +5,10 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+- 「Vertex 通知信」不再記自己寄出的摘要信所跳的 Gmail 通知（以前會變成每 5 分鐘自己寄信給自己）；遮驗證碼改成標題和內容一起判斷，日期、時間、版本號不再被誤遮｜Vertex Notification Mailer no longer records the Gmail notification for its own digest mail (which made it email itself every 5 minutes); code masking now looks at the title and text together and no longer masks dates, times or version numbers
+- 遠端操作：手機上有確認框在等你回答時，電腦端的遠端操作一律不執行，確認框的按鈕也擋掉 AI 剛送出的點擊｜Remote control: while a confirmation is waiting for your answer, remote actions from the computer are refused, and the dialog's buttons ignore taps the AI just injected
+- 互傳配對：等待核對的配對請求不會被別的請求換掉，按「相符」只會存畫面上那一筆｜File-transfer pairing: a request waiting for you to compare codes can no longer be replaced by another one, and "Match" stores only the request shown on screen
+
 ## 1.0.1943
 
 - 「Vertex 通知信」改成每 5 分鐘固定檢查一次（精準鬧鐘），有待寄通知才寄；畫面顯示下次寄信倒數；有 root 時自動設定成不被省電殺掉（電池最佳化白名單、背景不受限、活躍分組、通知存取）｜Vertex Notification Mailer now checks every 5 minutes on a fixed schedule (exact alarm) and only sends when something is pending; the screen shows a countdown to the next send; with root it automatically exempts itself from battery killing (battery-optimization allowlist, unrestricted background, active standby bucket, notification access)
