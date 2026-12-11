@@ -5,6 +5,8 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+## 1.0.1943
+
 - 「Vertex 通知信」改成每 5 分鐘固定檢查一次（精準鬧鐘），有待寄通知才寄；畫面顯示下次寄信倒數；有 root 時自動設定成不被省電殺掉（電池最佳化白名單、背景不受限、活躍分組、通知存取）｜Vertex Notification Mailer now checks every 5 minutes on a fixed schedule (exact alarm) and only sends when something is pending; the screen shows a countdown to the next send; with root it automatically exempts itself from battery killing (battery-optimization allowlist, unrestricted background, active standby bucket, notification access)
 
 ## 1.0.1942
