@@ -42,13 +42,14 @@ public class NotifHistoryTest {
 
     private static byte[] file() {
         ByteArrayOutputStream pool = new ByteArrayOutputStream();
+        str(pool, 2, "com.google.android.gm");   // 系統的字串表照字母排序
         str(pool, 2, "jp.naver.line.android");
-        str(pool, 2, "com.google.android.gm");
         ByteArrayOutputStream o = new ByteArrayOutputStream();
         bytes(o, 1, pool.toByteArray());
-        bytes(o, 3, note(null, 0, 1765430000000L, "小明", "晚上吃飯？"));
+        bytes(o, 3, note(null, 2, 1765430000000L, "小明", "晚上吃飯？"));   // 系統存「位置＋1」
         bytes(o, 3, note("com.example.shop", 0, 1765430060000L, "訂單", "已出貨"));
         bytes(o, 3, note(null, 1, 1765430120000L, "我", "[Vertex] 通知摘要 2026-12-11"));
+        bytes(o, 3, note(null, 0, 1765430180000L, "沒填", "位置 0 代表沒有 App"));
         return o.toByteArray();
     }
 
@@ -119,6 +120,27 @@ public class NotifHistoryTest {
         // 再讀一次同樣的紀錄（下一輪寄信），不會再補
         JSONArray again = Mailer.addHistory(new JSONArray(), seen, hist);
         assertEquals(0, again.length());
+    }
+
+    @Test public void progressUpdatesCollapse() throws Exception {
+        JSONObject seen = new JSONObject();
+        List<JSONObject> hist = new ArrayList<>();
+        long h = 3_600_000L;
+        hist.add(Mailer.item("系統 UI", "com.android.systemui", 1000L, "正在充電", "47%，充飽還要 1 小時"));
+        hist.add(Mailer.item("系統 UI", "com.android.systemui", 1000L + 60_000L, "正在充電", "52%，充飽還要 50 分鐘"));
+        hist.add(Mailer.item("LINE", "jp.naver.line.android", 1000L + 90_000L, "小明", "好"));
+        JSONArray out = Mailer.addHistory(new JSONArray(), seen, hist);
+        assertEquals(2, out.length());   // 充電只記第一次
+        assertEquals("47%，充飽還要 1 小時", out.getJSONObject(0).getString("text"));
+
+        // 下一輪又讀到新的百分比：3 小時內不再記
+        List<JSONObject> next = new ArrayList<>();
+        next.add(Mailer.item("系統 UI", "com.android.systemui", 1000L + h, "正在充電", "90%，充飽還要 10 分鐘"));
+        assertEquals(0, Mailer.addHistory(new JSONArray(), seen, next).length());
+        // 隔很久再充電：記一次
+        next.clear();
+        next.add(Mailer.item("系統 UI", "com.android.systemui", 1000L + 5 * h, "正在充電", "20%，充飽還要 2 小時"));
+        assertEquals(1, Mailer.addHistory(new JSONArray(), seen, next).length());
     }
 
     @Test public void pruneSeenDropsOldKeys() throws Exception {

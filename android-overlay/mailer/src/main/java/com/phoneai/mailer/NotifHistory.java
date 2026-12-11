@@ -110,7 +110,7 @@ final class NotifHistory {
                     long[] v = varint(b, i);
                     i = (int) v[1];
                     if (f == 9) e.time = v[0];
-                    else if (f == 2 && e.pkg.isEmpty() && v[0] >= 0 && v[0] < pool.size()) e.pkg = pool.get((int) v[0]);
+                    else if (f == 2 && e.pkg.isEmpty() && v[0] >= 1 && v[0] <= pool.size()) e.pkg = pool.get((int) v[0] - 1);   // 系統存的是「位置＋1」（0 代表沒填），直接拿會對到字母順序的下一個 App
                     continue;
                 }
                 if (w == 1) { i += 8; continue; }

@@ -6,6 +6,7 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 ## Unreleased
 
 - 「Vertex 通知信」可以改成每天固定時間寄一次（例如 19:30），一封寄整天的通知；量多時自動分幾封寄完；留空就照原本的間隔｜Vertex Notification Mailer can now send once a day at a set time (e.g. 19:30), one mail for the whole day; a busy day is split into a few mails; leave it empty to keep using the interval
+- 「Vertex 通知信」修正：從系統通知紀錄補上的通知，App 名稱會對錯（Gmail 寫成 Instagram 之類）而且同一批通知被再寄一次；查不到名稱的 App 也會顯示套件名稱。現在名稱正確、不重寄，充電百分比這類一直更新的通知 3 小時內只記一次｜Vertex Notification Mailer fix: notifications added from the system notification history showed the wrong app name (e.g. Gmail shown as Instagram) and the same batch was sent again, and some apps showed their package name. Names are now correct, nothing is resent, and notifications that keep updating, such as the charging percentage, are recorded once per 3 hours
 
 ## 1.0.1948
 

@@ -363,7 +363,7 @@ final class Mailer {
     }
 
     /** 同一個 App、同標題同內容、時間差 10 分鐘內，算同一則的更新（例如下載進度），不重複寄。 */
-    private static final long SAME_WINDOW = 10 * 60_000L, SEEN_KEEP = 48 * 3_600_000L;
+    private static final long SAME_WINDOW = 10 * 60_000L, SEEN_KEEP = 48 * 3_600_000L, UPDATE_WINDOW = 3 * 3_600_000L;
 
     /**
      * 把從通知紀錄讀到的（已整理好的）通知補進待寄清單：記過的（seen 裡有）或待寄清單裡已有同一則的跳過，補進去的記到 seen。
@@ -372,9 +372,15 @@ final class Mailer {
     static JSONArray addHistory(JSONArray buf, JSONObject seen, java.util.List<JSONObject> items) throws Exception {
         java.util.List<JSONObject> all = new java.util.ArrayList<>();
         for (int i = 0; i < buf.length(); i++) all.add(buf.getJSONObject(i));
+        items = new java.util.ArrayList<>(items);
+        items.sort((a, b) -> Long.compare(a.optLong("t"), b.optLong("t")));
         for (JSONObject o : items) {
             String k = o.optString("k");
             if (k.isEmpty() || seen.has(k)) continue;
+            // 同一則通知一直更新（充電 47%→52%、下載進度）：有百分比的、或數字以外都一樣的，3 小時內只記第一次
+            String text = o.optString("text");
+            String u = "u|" + o.optString("app") + "|" + o.optString("title") + "|" + (text.matches("(?s).*\\d\\s*[%％].*") ? "%" : text.replaceAll("\\d+", "#"));
+            if (seen.has(u) && Math.abs(o.optLong("t") - seen.optLong(u)) < UPDATE_WINDOW) { seen.put(k, o.optLong("t")); continue; }
             boolean dup = false;
             for (JSONObject b : all) {
                 if (k.equals(b.optString("k"))
@@ -382,7 +388,7 @@ final class Mailer {
                             && b.optString("text").equals(o.optString("text")) && Math.abs(b.optLong("t") - o.optLong("t")) < SAME_WINDOW)) { dup = true; break; }
             }
             seen.put(k, o.optLong("t"));
-            if (!dup) all.add(o);
+            if (!dup) { all.add(o); seen.put(u, o.optLong("t")); }
         }
         all.sort((a, b) -> Long.compare(a.optLong("t"), b.optLong("t")));
         JSONArray out = new JSONArray();
