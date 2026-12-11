@@ -5,6 +5,7 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+- 修正「Vertex 通知信」自己不會寄信：寄信改由通知存取服務自己計時（記到通知後約 2 分鐘寄出、失敗 5 分鐘後重試），不再只靠常被省電模式延後的系統排程｜Fix: Vertex Notification Mailer not sending on its own. Sending is now timed inside the notification listener service (about 2 minutes after a notification is recorded, retry after 5 minutes on failure) instead of relying only on the system job, which battery saving often delays
 - 「Vertex 通知信」記到新通知後約 2 分鐘就會寄信（不再只靠系統 15 分鐘的排程，省電時那個常被延後），寄失敗會自動重試；新增「立即寄出待寄通知」按鈕｜Vertex Notification Mailer now sends about 2 minutes after a notification is recorded (instead of relying only on the system's 15-minute job, which is often delayed when saving battery), retries on failure, and has a "Send pending notifications now" button
 
 ## 1.0.1940
