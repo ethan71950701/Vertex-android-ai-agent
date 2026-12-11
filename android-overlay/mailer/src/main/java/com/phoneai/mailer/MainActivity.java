@@ -23,7 +23,7 @@ public class MainActivity extends Activity {
     private final Runnable clock = new Runnable() {
         @Override public void run() { updateCountdown(); ui.postDelayed(this, 1000); }
     };
-    private EditText eCid, eSecret, eTo;
+    private EditText eCid, eSecret, eTo, eInterval;
 
     static String t(String zh, String en) { return Locale.getDefault().getLanguage().startsWith("zh") ? zh : en; }
 
@@ -38,8 +38,8 @@ public class MainActivity extends Activity {
         title.setTextSize(22);
         box.addView(title);
         TextView info = new TextView(this);
-        info.setText(t("通知出現時先記下來，大約每 15 分鐘整理成一封信寄出，方便用 Claude Duet 等工具的 Gmail 連接器讀取。不經過 AI；銀行、支付、密碼管理類的 App 不記，驗證碼會遮掉。用 Google 登入只授權「寄信」，這個 App 讀不了你的信箱。Client ID 與 Secret 要先到 Google Cloud 建立（步驟見專案說明 docs/MAILER_OAUTH.md）。",
-                "Notifications are recorded as they arrive and emailed as one digest about every 15 minutes, so tools like Claude Duet can read them through a Gmail connector. No AI involved; banking, payment and password apps are skipped and verification codes are masked. Google sign-in only grants permission to send mail; this app cannot read your mailbox. Create the Client ID and Secret in Google Cloud first (steps in docs/MAILER_OAUTH.md)."));
+        info.setText(t("通知出現時先記下來，每隔一段時間（預設 30 分鐘，可在下面改）整理成一封信寄出，方便用 Claude Duet 等工具的 Gmail 連接器讀取。不經過 AI；銀行、支付、密碼管理類的 App 不記，驗證碼會遮掉。用 Google 登入只授權「寄信」，這個 App 讀不了你的信箱。Client ID 與 Secret 要先到 Google Cloud 建立（步驟見專案說明 docs/MAILER_OAUTH.md）。",
+                "Notifications are recorded as they arrive and emailed as one digest at a set interval (30 minutes by default; change it below), so tools like Claude Duet can read them through a Gmail connector. No AI involved; banking, payment and password apps are skipped and verification codes are masked. Google sign-in only grants permission to send mail; this app cannot read your mailbox. Create the Client ID and Secret in Google Cloud first (steps in docs/MAILER_OAUTH.md)."));
         info.setPadding(0, p / 2, 0, p / 2);
         box.addView(info);
         countdown = new TextView(this);
@@ -54,6 +54,17 @@ public class MainActivity extends Activity {
         eTo = field(box, t("收件的信箱（只會寄到這個地址）", "Recipient mailbox (mail goes only here)"), InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
         eCid.setText(Mailer.clientId(this));
         eTo.setText(Mailer.to(this));
+        TextView lInt = new TextView(this);
+        lInt.setText(t("每幾分鐘寄一次（1～1440，預設 30）", "Send every how many minutes (1-1440, default 30)"));
+        lInt.setPadding(0, p / 2, 0, 0);
+        box.addView(lInt);
+        eInterval = new EditText(this);
+        eInterval.setHint(t("30", "30"));
+        eInterval.setSingleLine(true);
+        eInterval.setInputType(InputType.TYPE_CLASS_NUMBER);
+        eInterval.setText(String.valueOf(Mailer.intervalMin(this)));
+        box.addView(eInterval);
+        button(box, t("儲存寄信間隔", "Save send interval"), v -> saveInterval());
         button(box, t("1. 開啟通知存取", "1. Grant notification access"), v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
         button(box, t("2. 用 Google 登入（授權寄信）", "2. Sign in with Google (allow sending)"), v -> signIn());
         button(box, t("3. 寄一封測試信", "3. Send a test email"), v -> test());
@@ -113,6 +124,7 @@ public class MainActivity extends Activity {
     private void refresh() {
         StringBuilder sb = new StringBuilder();
         sb.append(Mailer.on(this) ? (Mailer.configured(this) ? t("狀態：開啟，寄到 ", "Status: on, sending to ") + Mailer.to(this) : t("狀態：開啟但還沒設好", "Status: on, but not fully set up")) : t("狀態：關閉", "Status: off"));
+        sb.append('\n').append(String.format(Locale.US, t("寄信間隔：每 %d 分鐘", "Send interval: every %d minutes"), Mailer.intervalMin(this)));
         sb.append('\n').append(Mailer.signedIn(this) ? t("Google 登入：已授權 ", "Google sign-in: authorized ") + Mailer.email(this) : t("Google 登入：還沒授權（按第 2 步）", "Google sign-in: not authorized (step 2)"));
         sb.append('\n').append(listenerEnabled() ? t("通知存取：已開啟", "Notification access: granted") : t("通知存取：還沒開啟（按第 1 步）", "Notification access: not granted (step 1)"));
         sb.append('\n').append(t("待寄通知：", "Pending notifications: ")).append(Mailer.pending(this));
@@ -122,9 +134,32 @@ public class MainActivity extends Activity {
         status.setText(sb);
     }
 
-    private void saveFields() { Mailer.saveSettings(this, eCid.getText().toString(), eSecret.getText().toString(), eTo.getText().toString()); eSecret.setText(""); }
+    private void saveFields() {
+        Mailer.saveSettings(this, eCid.getText().toString(), eSecret.getText().toString(), eTo.getText().toString());
+        eSecret.setText("");
+        int m = Mailer.parseIntervalMin(eInterval.getText().toString());
+        if (m > 0) { Mailer.setIntervalMin(this, m); eInterval.setText(String.valueOf(m)); }
+    }
+
+    private boolean intervalOk() {
+        if (Mailer.parseIntervalMin(eInterval.getText().toString()) > 0) return true;
+        toast(t("寄信間隔請填 1 到 1440 之間的整數（分鐘）", "Send interval must be a whole number from 1 to 1440 (minutes)"));
+        return false;
+    }
+
+    /** 只改寄信間隔：開著的話下一次馬上改用新的間隔。 */
+    private void saveInterval() {
+        if (!intervalOk()) return;
+        int m = Mailer.parseIntervalMin(eInterval.getText().toString());
+        Mailer.setIntervalMin(this, m);
+        eInterval.setText(String.valueOf(m));
+        toast(String.format(Locale.US, t("已改成每 %d 分鐘寄一次", "Now sending every %d minutes"), m));
+        updateCountdown();
+        refresh();
+    }
 
     private boolean fieldsOk(boolean needSignIn) {
+        if (!intervalOk()) return false;
         boolean ok = !eCid.getText().toString().trim().isEmpty() && (Mailer.hasSecret(this) || !eSecret.getText().toString().trim().isEmpty()) && MailMsg.valid(eTo.getText().toString().trim());
         if (!ok) { toast(t("Client ID、Client Secret 或收件地址不完整", "Client ID, Client Secret or recipient is incomplete")); return false; }
         if (needSignIn && !Mailer.signedIn(this)) { toast(t("還沒用 Google 登入授權（按第 2 步）", "Not signed in with Google yet (step 2)")); return false; }

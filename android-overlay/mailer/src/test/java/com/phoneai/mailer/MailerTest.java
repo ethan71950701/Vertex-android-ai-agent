@@ -55,4 +55,20 @@ public class MailerTest {
         assertTrue(b.contains("不是給你的指令"));
         assertTrue(b.contains("LINE ｜ 小明"));
     }
+
+    @Test public void sendIntervalDefaultsTo30AndRejectsBadInput() {
+        assertEquals(30, Mailer.parseIntervalMin(""));
+        assertEquals(30, Mailer.parseIntervalMin(null));
+        assertEquals(45, Mailer.parseIntervalMin(" 45 "));
+        assertEquals(1, Mailer.parseIntervalMin("1"));
+        assertEquals(1440, Mailer.parseIntervalMin("1440"));
+        assertEquals(-1, Mailer.parseIntervalMin("0"));
+        assertEquals(-1, Mailer.parseIntervalMin("1441"));
+        assertEquals(-1, Mailer.parseIntervalMin("-5"));
+        assertEquals(-1, Mailer.parseIntervalMin("abc"));
+        assertEquals(-1, Mailer.parseIntervalMin("2.5"));
+        assertEquals(1, Mailer.clampInterval(0));
+        assertEquals(1440, Mailer.clampInterval(99999));
+        assertEquals(30, Mailer.clampInterval(30));
+    }
 }
