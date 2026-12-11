@@ -7,6 +7,10 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 - 「Vertex 通知信」改用 Google OAuth 登入寄信（取代應用程式密碼）：只授權「寄信」，讀不了信箱，可隨時到 Google 帳號撤銷；要先在 Google Cloud 建立「桌面應用程式」的 OAuth 用戶端（步驟見 docs/MAILER_OAUTH.md）｜Vertex Notification Mailer now signs in with Google OAuth instead of an app password: it only gets permission to send mail (it cannot read the mailbox) and can be revoked from the Google account at any time; create a Desktop-app OAuth client in Google Cloud first (steps in docs/MAILER_OAUTH.md)
 
+## 1.0.1938
+
+- 修正「Vertex 通知信」貼上應用程式密碼時，Google 顯示的特殊空格沒去掉導致 Gmail 拒絕登入；登入失敗時會顯示目前密碼幾碼｜Fix: Vertex Notification Mailer now strips the special spaces Google shows in app passwords (which caused Gmail to reject sign-in); a failed sign-in now shows the password length
+
 ## 1.0.1937
 
 - 新增獨立小 App「Vertex 通知信」（Release 裡的 VertexMailer.apk，不用裝在 Vertex 裡）：通知一出現就記下來，大約每 15 分鐘整理成一封信，用專用寄信帳號的 Gmail（應用程式密碼）寄到你指定的信箱，方便用 Claude Duet 等工具的 Gmail 連接器讀；預設關閉、不經過 AI，銀行與支付類 App 不記、驗證碼遮掉、權限只有通知存取與網路｜New standalone app "Vertex Notification Mailer" (VertexMailer.apk in the Release; not part of Vertex): records notifications as they arrive and emails them in batches about every 15 minutes from a dedicated sender Gmail account (app password) to a mailbox you choose, so tools like Claude Duet can read them via a Gmail connector; off by default, no AI, banking and payment apps skipped, verification codes masked, only notification access and network permissions
