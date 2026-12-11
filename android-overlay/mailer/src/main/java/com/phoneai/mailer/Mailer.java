@@ -18,12 +18,12 @@ import java.util.regex.Pattern;
 /**
  * 記下通知、定時寄成摘要信。不經過任何 AI，預設關閉。
  * 銀行／支付／密碼管理類的 App 完全不記；看起來像驗證碼的數字遮掉；本 App、常駐通知、群組摘要不記。
- * 寄信密碼（Google「應用程式密碼」）另存在 App 私有資料夾的 mail_pw，不顯示、不進記錄。
+ * 寄信走 Google OAuth（只授權「寄信」，讀不了信箱）：Client Secret 與 refresh token 另存在 App 私有資料夾（只有本 App 讀得到），不顯示、不進記錄。
  */
 final class Mailer {
     private Mailer() { }
 
-    private static final String P_ON = "on", P_USER = "user", P_TO = "to", P_LAST = "last", P_ERR = "err";
+    private static final String P_ON = "on", P_CID = "cid", P_EMAIL = "email", P_TO = "to", P_LAST = "last", P_ERR = "err";
     static final int MAX_BUF = 300, MAX_PER_MAIL = 100, MIN_GAP_MIN = 14, MAX_TEXT = 300, JOB_ID = 7301;
     private static final Object LOCK = new Object();
 
@@ -34,44 +34,81 @@ final class Mailer {
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("mailer", Context.MODE_PRIVATE); }
     static boolean on(Context c) { return prefs(c).getBoolean(P_ON, false); }
-    static String user(Context c) { return prefs(c).getString(P_USER, ""); }
+    static String clientId(Context c) { return prefs(c).getString(P_CID, ""); }
+    static String email(Context c) { return prefs(c).getString(P_EMAIL, ""); }
     static String to(Context c) { return prefs(c).getString(P_TO, ""); }
     static String lastError(Context c) { return prefs(c).getString(P_ERR, ""); }
     static long lastSent(Context c) { return prefs(c).getLong(P_LAST, 0); }
 
-    private static File pwFile(Context c) { return new File(c.getFilesDir(), "mail_pw"); }
+    private static File secretFile(Context c) { return new File(c.getFilesDir(), "client_secret"); }
+    private static File tokenFile(Context c) { return new File(c.getFilesDir(), "refresh_token"); }
     private static File bufFile(Context c) { return new File(c.getFilesDir(), "buf.json"); }
 
-    static boolean hasPassword(Context c) { return pwFile(c).length() > 0; }
-    static boolean configured(Context c) { return SmtpMail.valid(user(c)) && SmtpMail.valid(to(c)) && hasPassword(c); }
-
-    static int pending(Context c) { synchronized (LOCK) { return readBuf(c).length(); } }
-
-    static String password(Context c) {
-        try { return new String(java.nio.file.Files.readAllBytes(pwFile(c).toPath()), StandardCharsets.UTF_8).trim(); }
+    private static String readPrivate(File f) {
+        try { return new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim(); }
         catch (Exception e) { return ""; }
     }
 
-    /** 應用程式密碼只有英數字：Google 顯示時的空格可能是特殊空白（不換行空格等），一律去掉所有非英數字元。 */
-    static String cleanPassword(String pw) { return pw == null ? "" : pw.replaceAll("[^A-Za-z0-9]", ""); }
-
-    static void savePassword(Context c, String pw) {
+    private static void writePrivate(File f, String v) {
         try {
-            File f = pwFile(c);
-            java.nio.file.Files.write(f.toPath(), cleanPassword(pw).getBytes(StandardCharsets.UTF_8));   // Google 顯示的應用程式密碼有空格，去掉
+            java.nio.file.Files.write(f.toPath(), v.getBytes(StandardCharsets.UTF_8));
             f.setReadable(false, false); f.setWritable(false, false);
             f.setReadable(true, true); f.setWritable(true, true);
         } catch (Exception ignored) { }
     }
 
-    static void apply(Context c, boolean enabled, String user, String pw, String to) {
-        prefs(c).edit().putBoolean(P_ON, enabled).putString(P_USER, user.trim()).putString(P_TO, to.trim()).remove(P_ERR).apply();
-        if (pw != null && !pw.trim().isEmpty()) savePassword(c, pw);
+    static boolean hasSecret(Context c) { return secretFile(c).length() > 0; }
+    static boolean signedIn(Context c) { return tokenFile(c).length() > 0; }
+    static boolean configured(Context c) { return MailMsg.valid(to(c)) && !clientId(c).isEmpty() && hasSecret(c) && signedIn(c); }
+
+    static int pending(Context c) { synchronized (LOCK) { return readBuf(c).length(); } }
+
+    /** 存 Client ID／Secret／收件信箱；secret 留空表示不改。 */
+    static void saveSettings(Context c, String clientId, String secret, String to) {
+        prefs(c).edit().putString(P_CID, clientId.trim()).putString(P_TO, to.trim()).apply();
+        if (secret != null && !secret.trim().isEmpty()) writePrivate(secretFile(c), secret.trim());
+    }
+
+    static void setEnabled(Context c, boolean enabled) {
+        prefs(c).edit().putBoolean(P_ON, enabled).remove(P_ERR).apply();
         if (enabled) ensureJob(c);
         else {
             bufFile(c).delete();
             JobScheduler js = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
             if (js != null) js.cancel(JOB_ID);
+        }
+    }
+
+    /** 用 Google 登入並授權寄信。openUrl 負責把網址在瀏覽器打開；回傳 null 表示成功，否則是原因。要在背景執行緒呼叫。 */
+    static String signIn(Context c, java.util.function.Consumer<String> openUrl) {
+        try (GmailOAuth.Loopback lb = new GmailOAuth.Loopback()) {
+            String verifier = GmailOAuth.newVerifier(), state = GmailOAuth.newVerifier();
+            String redirect = lb.redirectUri();
+            openUrl.accept(GmailOAuth.authUrl(clientId(c), redirect, GmailOAuth.challenge(verifier), state, ""));
+            java.util.Map<String, String> p = lb.await(300);
+            if (p.containsKey("error")) return "Google 回應：" + p.get("error") + (p.get("error").equals("access_denied") ? "（你按了拒絕，或這個帳號沒被加入測試使用者）" : "");
+            if (!state.equals(p.get("state")) || p.get("code") == null) return "登入回應不完整，請再試一次";
+            org.json.JSONObject t = GmailOAuth.exchange(clientId(c), readPrivate(secretFile(c)), p.get("code"), verifier, redirect);
+            String refresh = t.optString("refresh_token", "");
+            if (refresh.isEmpty()) return "Google 沒有給長期授權，請到 myaccount.google.com/permissions 移除舊的授權後再登入一次";
+            writePrivate(tokenFile(c), refresh);
+            prefs(c).edit().putString(P_EMAIL, GmailOAuth.emailFromIdToken(t.optString("id_token", ""))).remove(P_ERR).apply();
+            return null;
+        } catch (Exception e) {
+            return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+        }
+    }
+
+    /** 寄出一封信到收件信箱；回傳 null 表示成功，否則是失敗原因。 */
+    static String sendMail(Context c, String subject, String body) {
+        try {
+            String access = GmailOAuth.accessToken(clientId(c), readPrivate(secretFile(c)), readPrivate(tokenFile(c)));
+            GmailOAuth.send(access, MailMsg.build(email(c), to(c), subject, body));
+            return null;
+        } catch (GmailOAuth.AuthException e) {
+            return e.getMessage();
+        } catch (Exception e) {
+            return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
         }
     }
 
@@ -171,12 +208,8 @@ final class Mailer {
         JSONArray part = new JSONArray();
         for (int i = 0; i < n; i++) part.put(all.opt(i));
         String subject = "[Vertex] 通知摘要 " + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.TAIWAN).format(new java.util.Date());
-        String err = null;
-        try {
-            SmtpMail.send(user(c), password(c), to(c), subject, body(part));
-        } catch (Exception e) {
-            err = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-        }
+        String err;
+        try { err = sendMail(c, subject, body(part)); } catch (Exception e) { err = String.valueOf(e.getMessage()); }
         SharedPreferences.Editor ed = prefs(c).edit();
         if (err == null) {
             ed.putLong(P_LAST, System.currentTimeMillis()).remove(P_ERR);

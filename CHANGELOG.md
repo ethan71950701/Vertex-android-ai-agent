@@ -5,7 +5,7 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
-- 修正「Vertex 通知信」貼上應用程式密碼時，Google 顯示的特殊空格沒去掉導致 Gmail 拒絕登入；登入失敗時會顯示目前密碼幾碼｜Fix: Vertex Notification Mailer now strips the special spaces Google shows in app passwords (which caused Gmail to reject sign-in); a failed sign-in now shows the password length
+- 「Vertex 通知信」改用 Google OAuth 登入寄信（取代應用程式密碼）：只授權「寄信」，讀不了信箱，可隨時到 Google 帳號撤銷；要先在 Google Cloud 建立「桌面應用程式」的 OAuth 用戶端（步驟見 docs/MAILER_OAUTH.md）｜Vertex Notification Mailer now signs in with Google OAuth instead of an app password: it only gets permission to send mail (it cannot read the mailbox) and can be revoked from the Google account at any time; create a Desktop-app OAuth client in Google Cloud first (steps in docs/MAILER_OAUTH.md)
 
 ## 1.0.1937
 
