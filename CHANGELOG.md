@@ -6,6 +6,9 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 ## Unreleased
 
 - 「Vertex 通知信」記到新通知後約 2 分鐘就會寄信（不再只靠系統 15 分鐘的排程，省電時那個常被延後），寄失敗會自動重試；新增「立即寄出待寄通知」按鈕｜Vertex Notification Mailer now sends about 2 minutes after a notification is recorded (instead of relying only on the system's 15-minute job, which is often delayed when saving battery), retries on failure, and has a "Send pending notifications now" button
+
+## 1.0.1940
+
 - 「Vertex 通知信」改用 Google OAuth 登入寄信（取代應用程式密碼）：只授權「寄信」，讀不了信箱，可隨時到 Google 帳號撤銷；要先在 Google Cloud 建立「桌面應用程式」的 OAuth 用戶端（步驟見 docs/MAILER_OAUTH.md）｜Vertex Notification Mailer now signs in with Google OAuth instead of an app password: it only gets permission to send mail (it cannot read the mailbox) and can be revoked from the Google account at any time; create a Desktop-app OAuth client in Google Cloud first (steps in docs/MAILER_OAUTH.md)
 
 ## 1.0.1938
