@@ -5,6 +5,8 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+- 「Vertex 通知信」可以改成每天固定時間寄一次（例如 19:30），一封寄整天的通知；量多時自動分幾封寄完；留空就照原本的間隔｜Vertex Notification Mailer can now send once a day at a set time (e.g. 19:30), one mail for the whole day; a busy day is split into a few mails; leave it empty to keep using the interval
+
 ## 1.0.1948
 
 - 「Vertex 通知信」有 root 時，寄信前會讀系統的「通知紀錄」，補上它沒在跑、或通知已經被滑掉而漏記的（只補開啟之後的，不會重複寄；系統的通知紀錄要開著，畫面會顯示讀不讀得到）；沒有 root 照舊只用通知存取｜Vertex Notification Mailer: with root, it now reads the system notification history before each send and adds notifications it missed while not running or that were already swiped away (only ones after it was turned on, never sent twice; the system notification history must be on, and the screen shows whether it can be read); without root it still uses notification access only

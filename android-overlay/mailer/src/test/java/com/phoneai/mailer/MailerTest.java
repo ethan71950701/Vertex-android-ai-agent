@@ -71,4 +71,29 @@ public class MailerTest {
         assertEquals(1440, Mailer.clampInterval(99999));
         assertEquals(30, Mailer.clampInterval(30));
     }
+
+    @Test public void dailySendTimeParsing() {
+        assertEquals(19 * 60 + 30, Mailer.parseDailyAt("19:30"));
+        assertEquals(19 * 60 + 30, Mailer.parseDailyAt(" 19：30 "));
+        assertEquals(19 * 60 + 30, Mailer.parseDailyAt("1930"));
+        assertEquals(7 * 60 + 5, Mailer.parseDailyAt("7:05"));
+        assertEquals(0, Mailer.parseDailyAt("00:00"));
+        assertEquals(-2, Mailer.parseDailyAt(""));
+        assertEquals(-2, Mailer.parseDailyAt(null));
+        assertEquals(-1, Mailer.parseDailyAt("24:00"));
+        assertEquals(-1, Mailer.parseDailyAt("19:60"));
+        assertEquals(-1, Mailer.parseDailyAt("晚上七點"));
+        assertEquals("19:30", Mailer.formatDailyAt(1170));
+        assertEquals("07:05", Mailer.formatDailyAt(425));
+        assertEquals("", Mailer.formatDailyAt(-1));
+    }
+
+    @Test public void nextDailyPicksTodayOrTomorrow() {
+        java.util.TimeZone tpe = java.util.TimeZone.getTimeZone("Asia/Taipei");
+        long base = 1765454400000L;   // 2025-12-11 20:00 台北
+        long day = 24L * 3_600_000L;
+        assertEquals(base + 30 * 60_000L, Mailer.nextDaily(base, 20 * 60 + 30, tpe));          // 20:30：今天
+        assertEquals(base - 30 * 60_000L + day, Mailer.nextDaily(base, 19 * 60 + 30, tpe));    // 19:30 已過：明天
+        assertEquals(base + day, Mailer.nextDaily(base, 20 * 60, tpe));                        // 剛好現在：明天
+    }
 }

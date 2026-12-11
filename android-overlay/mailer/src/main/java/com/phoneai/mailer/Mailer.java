@@ -26,8 +26,8 @@ import java.util.regex.Pattern;
 final class Mailer {
     private Mailer() { }
 
-    private static final String P_ON = "on", P_CID = "cid", P_EMAIL = "email", P_TO = "to", P_LAST = "last", P_ERR = "err", P_NEXT = "next", P_ROOT = "root", P_INT = "interval_min", P_HFROM = "hist_from", P_HIST = "hist";
-    static final int MAX_BUF = 300, MAX_PER_MAIL = 100, MIN_GAP_MIN = 1, MAX_TEXT = 300, JOB_ID = 7301, TICK_CODE = 7303;
+    private static final String P_ON = "on", P_CID = "cid", P_EMAIL = "email", P_TO = "to", P_LAST = "last", P_ERR = "err", P_NEXT = "next", P_ROOT = "root", P_INT = "interval_min", P_HFROM = "hist_from", P_HIST = "hist", P_DAILY = "daily_at";
+    static final int MAX_BUF = 1500, MAX_PER_MAIL = 300, MAX_MAILS_PER_SEND = 6, MIN_GAP_MIN = 1, MAX_TEXT = 300, JOB_ID = 7301, TICK_CODE = 7303;
     /** 寄信間隔（分鐘）：預設 30，使用者可在畫面上改，限 1～1440（一天）。 */
     static final int DEFAULT_INTERVAL_MIN = 30, MIN_INTERVAL_MIN = 1, MAX_INTERVAL_MIN = 1440;
     private static final Object LOCK = new Object();
@@ -58,6 +58,48 @@ final class Mailer {
             int m = Integer.parseInt(v);
             return m >= MIN_INTERVAL_MIN && m <= MAX_INTERVAL_MIN ? m : -1;
         } catch (NumberFormatException e) { return -1; }
+    }
+
+    // ---- 每天固定時間寄一次（設了就取代「每隔幾分鐘」） ----
+
+    /** 每天幾點寄（當天第幾分鐘，例如 19:30 = 1170）；-1 表示沒設，照寄信間隔。 */
+    static int dailyAt(Context c) {
+        int m = prefs(c).getInt(P_DAILY, -1);
+        return m >= 0 && m < 1440 ? m : -1;
+    }
+
+    static boolean daily(Context c) { return dailyAt(c) >= 0; }
+
+    /** 解析畫面上填的時間「19:30」（全形冒號、「1930」也可以）：空白回傳 -2（不用每天固定時間），格式不對回傳 -1，否則回傳當天第幾分鐘。 */
+    static int parseDailyAt(String s) {
+        String v = s == null ? "" : s.trim().replace('：', ':').replace('.', ':');
+        if (v.isEmpty()) return -2;
+        java.util.regex.Matcher m = Pattern.compile("(\\d{1,2}):?(\\d{2})").matcher(v);
+        if (!m.matches()) return -1;
+        int h = Integer.parseInt(m.group(1)), min = Integer.parseInt(m.group(2));
+        return h <= 23 && min <= 59 ? h * 60 + min : -1;
+    }
+
+    static String formatDailyAt(int m) { return m < 0 ? "" : String.format(java.util.Locale.US, "%02d:%02d", m / 60, m % 60); }
+
+    /** now 之後下一次的「每天 minuteOfDay」（用手機的時區）；剛好是現在或已經過了就排明天。 */
+    static long nextDaily(long now, int minuteOfDay, java.util.TimeZone tz) {
+        java.util.Calendar cal = java.util.Calendar.getInstance(tz);
+        cal.setTimeInMillis(now);
+        cal.set(java.util.Calendar.HOUR_OF_DAY, minuteOfDay / 60);
+        cal.set(java.util.Calendar.MINUTE, minuteOfDay % 60);
+        cal.set(java.util.Calendar.SECOND, 0);
+        cal.set(java.util.Calendar.MILLISECOND, 0);
+        if (cal.getTimeInMillis() <= now) cal.add(java.util.Calendar.DAY_OF_MONTH, 1);
+        return cal.getTimeInMillis();
+    }
+
+    /** 存每天寄信的時間（m &lt; 0 表示取消，改回照間隔寄）；開著的話馬上重排下一次。 */
+    static void setDailyAt(Context c, int m) {
+        int v = m >= 0 && m < 1440 ? m : -1;
+        if (v == dailyAt(c) && prefs(c).contains(P_DAILY)) return;
+        prefs(c).edit().putInt(P_DAILY, v).apply();
+        if (on(c)) scheduleTick(c);
     }
 
     /** 存寄信間隔；開著的話馬上用新的間隔重排下一次。 */
@@ -175,7 +217,8 @@ final class Mailer {
         try {
             AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
             if (am == null) return;
-            long next = System.currentTimeMillis() + intervalMs(c);
+            long now = System.currentTimeMillis();
+            long next = daily(c) ? nextDaily(now, dailyAt(c), java.util.TimeZone.getDefault()) : now + intervalMs(c);
             prefs(c).edit().putLong(P_NEXT, next).apply();
             PendingIntent pi = tickIntent(c, PendingIntent.FLAG_UPDATE_CURRENT);
             if (am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pi);
@@ -448,7 +491,14 @@ final class Mailer {
     private static final Object SEND_LOCK = new Object();
 
     static String sendNow(Context c) {
-        synchronized (SEND_LOCK) { return sendNowLocked(c); }   // 通知存取服務和排程可能同時來寄：一次只寄一封，免得同一批寄兩次
+        synchronized (SEND_LOCK) {   // 通知存取服務和排程可能同時來寄：一次只有一個在寄，免得同一批寄兩次
+            String err = null;
+            for (int i = 0; i < MAX_MAILS_PER_SEND; i++) {   // 一天的量可能超過一封的上限：分幾封寄完
+                err = sendNowLocked(c);
+                if (err != null || pending(c) == 0) break;
+            }
+            return err;
+        }
     }
 
     private static String sendNowLocked(Context c) {
