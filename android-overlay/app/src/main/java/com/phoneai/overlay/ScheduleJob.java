@@ -10,6 +10,7 @@ public class ScheduleJob extends JobService {
         new Thread(() -> {
             try { Schedule.runDue(this); } catch (Exception ignored) { }
             try { NotifDigest.runIfDue(this); } catch (Exception ignored) { }   // 每天定時整理通知
+            try { NotifMail.runIfDue(this); } catch (Exception ignored) { }   // 通知寄到 Gmail
             jobFinished(params, false);
         }, "schedule-run").start();
         return true;
