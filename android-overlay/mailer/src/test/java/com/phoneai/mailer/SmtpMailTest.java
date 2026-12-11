@@ -1,4 +1,4 @@
-package com.phoneai.overlay;
+package com.phoneai.mailer;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;

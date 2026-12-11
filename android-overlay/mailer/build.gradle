@@ -1,0 +1,48 @@
+plugins {
+    id "com.android.application"
+}
+
+// 「Vertex 通知信」：獨立的小 App（不依賴 :app），只記通知、定時用 Gmail 寄成摘要信。權限只有通知存取與網路。
+android {
+    namespace "com.phoneai.mailer"
+    compileSdk 36
+
+    // 簽名：跟主 App 用同一把金鑰（CI 傳環境變數）；沒有就用除錯金鑰
+    signingConfigs {
+        release {
+            def ks = System.getenv("KEYSTORE_FILE")
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig System.getenv("KEYSTORE_FILE") ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    defaultConfig {
+        applicationId "com.phoneai.mailer"
+        minSdk 33
+        targetSdk 36
+        def runNo = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger() + 1000
+        versionCode runNo
+        versionName "1.0." + runNo
+    }
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.json:json:20231013"
+}

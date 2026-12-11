@@ -1,4 +1,4 @@
-package com.phoneai.overlay;
+package com.phoneai.mailer;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;

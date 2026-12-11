@@ -21,7 +21,6 @@ public class NotifListener extends NotificationListenerService {
     static final int MAX_ITEMS = 30, MAX_TEXT = 200;
 
     @Override public void onListenerConnected() { instance = this; }
-    @Override public void onNotificationPosted(StatusBarNotification sbn) { NotifMail.capture(this, sbn); }   // 「通知寄到 Gmail」開著才會記
     @Override public void onListenerDisconnected() { if (instance == this) instance = null; }
 
     static ComponentName component(Context c) { return new ComponentName(c, NotifListener.class); }

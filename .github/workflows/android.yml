@@ -88,6 +88,9 @@ jobs:
         run: |
           gradle --no-daemon assembleRelease -PgitSha=${GITHUB_SHA::7}
           cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/PhoneAI.apk
+          # 獨立小 App「Vertex 通知信」（模塊）：同一把金鑰簽名，一起放進 Release
+          gradle --no-daemon :mailer:assembleRelease
+          cp mailer/build/outputs/apk/release/mailer-release.apk app/build/outputs/apk/release/VertexMailer.apk
       - name: Remove signing key file
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
@@ -102,7 +105,7 @@ jobs:
         run: |
           set -euo pipefail
           cd android-overlay/app/build/outputs/apk/release
-          sha256sum PhoneAI.apk > SHA256SUMS.txt   # 檔名用相對的：使用者下載到同一個資料夾就能 sha256sum -c 核對
+          sha256sum PhoneAI.apk VertexMailer.apk > SHA256SUMS.txt   # 檔名用相對的：使用者下載到同一個資料夾就能 sha256sum -c 核對
           sha256sum -c SHA256SUMS.txt
           cat SHA256SUMS.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -110,6 +113,7 @@ jobs:
           name: phoneai-overlay-apk
           path: |
             android-overlay/app/build/outputs/apk/release/PhoneAI.apk
+            android-overlay/app/build/outputs/apk/release/VertexMailer.apk
             android-overlay/app/build/outputs/apk/release/SHA256SUMS.txt
           if-no-files-found: error
 
@@ -299,7 +303,7 @@ jobs:
           # GitHub 偶爾回 500，或上傳到一半失敗留下半成品（再傳會說「檔案已存在」）：失敗就刪掉這個版本的半成品，等一下再試，最多 3 次
           ok=0
           for attempt in 1 2 3; do
-            if gh release create "$TAG" apk/PhoneAI.apk apk/PhoneAI.exe apk/PhoneAI-MCP.exe apk/SHA256SUMS.txt "${EXTRA[@]}" \
+            if gh release create "$TAG" apk/PhoneAI.apk apk/VertexMailer.apk apk/PhoneAI.exe apk/PhoneAI-MCP.exe apk/SHA256SUMS.txt "${EXTRA[@]}" \
                 --target "$GITHUB_SHA" --title "PhoneAI ${SHORT}" --latest \
                 --notes-file "$RUNNER_TEMP/notes.md"; then ok=1; break; fi
             echo "建立 Release 失敗（第 ${attempt} 次），清掉半成品後重試"
