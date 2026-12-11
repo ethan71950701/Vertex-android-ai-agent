@@ -18,7 +18,11 @@ import java.util.Locale;
 
 /** 唯一的畫面：Google OAuth 的 Client ID／Secret、收件信箱、用 Google 登入、開關、測試信。 */
 public class MainActivity extends Activity {
-    private TextView status;
+    private TextView status, countdown;
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable clock = new Runnable() {
+        @Override public void run() { updateCountdown(); ui.postDelayed(this, 1000); }
+    };
     private EditText eCid, eSecret, eTo;
 
     static String t(String zh, String en) { return Locale.getDefault().getLanguage().startsWith("zh") ? zh : en; }
@@ -38,6 +42,10 @@ public class MainActivity extends Activity {
                 "Notifications are recorded as they arrive and emailed as one digest about every 15 minutes, so tools like Claude Duet can read them through a Gmail connector. No AI involved; banking, payment and password apps are skipped and verification codes are masked. Google sign-in only grants permission to send mail; this app cannot read your mailbox. Create the Client ID and Secret in Google Cloud first (steps in docs/MAILER_OAUTH.md)."));
         info.setPadding(0, p / 2, 0, p / 2);
         box.addView(info);
+        countdown = new TextView(this);
+        countdown.setTextSize(18);
+        countdown.setPadding(0, p / 2, 0, 0);
+        box.addView(countdown);
         status = new TextView(this);
         status.setPadding(0, p / 2, 0, p / 2);
         box.addView(status);
@@ -59,8 +67,26 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (Mailer.on(this) && Mailer.configured(this) && Mailer.pending(this) > 0) Mailer.scheduleSoon(getApplicationContext(), 5_000L);   // 打開 App 時順便把卡住的待寄通知寄掉
+        final android.content.Context app = getApplicationContext();
+        if (Mailer.on(this)) {
+            Mailer.ensureTick(app);   // 鬧鐘被清掉或逾時就補上，順便把卡住的待寄通知寄掉
+            new Thread(() -> { Mailer.applyRoot(app); runOnUiThread(this::refresh); }, "mailer-root").start();   // 有 root 就套用保活設定（沒有 root 會很快結束）
+        }
         refresh();
+        ui.post(clock);
+    }
+
+    @Override protected void onPause() { super.onPause(); ui.removeCallbacks(clock); }
+
+    private void updateCountdown() {
+        if (!Mailer.on(this)) { countdown.setText(""); return; }
+        long left = Mailer.nextAt(this) - System.currentTimeMillis();
+        int pending = Mailer.pending(this);
+        String line;
+        if (left > 0) line = String.format(Locale.US, t("下次寄信倒數 %d:%02d", "Next send in %d:%02d"), left / 60000, (left / 1000) % 60);
+        else line = t("正在寄信／等系統叫醒…", "Sending / waiting for the alarm…");
+        countdown.setText(line + "\n" + (pending > 0 ? String.format(Locale.US, t("待寄 %d 則", "%d pending"), pending) : t("目前沒有待寄通知（沒有通知就不會寄信）", "Nothing pending (no email is sent without notifications)")));
+        if (left < -35_000L) Mailer.ensureTick(getApplicationContext());
     }
 
     private EditText field(LinearLayout box, String hint, int variation) {
@@ -90,6 +116,8 @@ public class MainActivity extends Activity {
         sb.append('\n').append(Mailer.signedIn(this) ? t("Google 登入：已授權 ", "Google sign-in: authorized ") + Mailer.email(this) : t("Google 登入：還沒授權（按第 2 步）", "Google sign-in: not authorized (step 2)"));
         sb.append('\n').append(listenerEnabled() ? t("通知存取：已開啟", "Notification access: granted") : t("通知存取：還沒開啟（按第 1 步）", "Notification access: not granted (step 1)"));
         sb.append('\n').append(t("待寄通知：", "Pending notifications: ")).append(Mailer.pending(this));
+        sb.append('\n').append("ok".equals(Mailer.rootState(this)) ? t("Root：已套用保活設定", "Root: keep-alive settings applied") : "no".equals(Mailer.rootState(this)) ? t("Root：沒有 root（建議到設定把電池改成「不受限制」）", "Root: not available (set battery to Unrestricted in system settings)") : t("Root：尚未檢查", "Root: not checked yet"));
+        if (!Mailer.canExact(this)) sb.append('\n').append(t("精準鬧鐘未允許：寄信時間可能被系統延後", "Exact alarms not allowed: sending may be delayed by the system"));
         if (!Mailer.lastError(this).isEmpty()) sb.append('\n').append(t("上次寄信失敗：", "Last send failed: ")).append(Mailer.lastError(this));
         status.setText(sb);
     }
@@ -141,6 +169,7 @@ public class MainActivity extends Activity {
         if (enable && !fieldsOk(true)) return;
         saveFields();
         Mailer.setEnabled(this, enable);
+        if (enable) { final android.content.Context app = getApplicationContext(); new Thread(() -> { Mailer.applyRoot(app); runOnUiThread(this::refresh); }, "mailer-root").start(); }
         toast(enable ? t("已開啟：之後的通知會整理寄出", "Turned on: later notifications will be emailed") : t("已關閉，並清掉待寄的通知", "Turned off; pending notifications cleared"));
         refresh();
     }

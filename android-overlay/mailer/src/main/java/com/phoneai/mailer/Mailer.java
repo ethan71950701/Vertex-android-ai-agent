@@ -1,9 +1,12 @@
 package com.phoneai.mailer;
 
 import android.app.Notification;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.app.job.JobInfo;
 import android.app.job.JobScheduler;
 import android.content.ComponentName;
+import android.content.Intent;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.service.notification.StatusBarNotification;
@@ -23,8 +26,9 @@ import java.util.regex.Pattern;
 final class Mailer {
     private Mailer() { }
 
-    private static final String P_ON = "on", P_CID = "cid", P_EMAIL = "email", P_TO = "to", P_LAST = "last", P_ERR = "err";
-    static final int MAX_BUF = 300, MAX_PER_MAIL = 100, MIN_GAP_MIN = 3, MAX_TEXT = 300, JOB_ID = 7301, JOB_ONCE = 7302;
+    private static final String P_ON = "on", P_CID = "cid", P_EMAIL = "email", P_TO = "to", P_LAST = "last", P_ERR = "err", P_NEXT = "next", P_ROOT = "root";
+    static final int MAX_BUF = 300, MAX_PER_MAIL = 100, MIN_GAP_MIN = 1, MAX_TEXT = 300, JOB_ID = 7301, TICK_CODE = 7303;
+    static final long INTERVAL_MS = 5 * 60_000L;   // 固定每 5 分鐘檢查一次，有待寄通知才寄
     private static final Object LOCK = new Object();
 
     private static final Pattern PKG_PROTECTED = Pattern.compile(
@@ -71,8 +75,11 @@ final class Mailer {
 
     static void setEnabled(Context c, boolean enabled) {
         prefs(c).edit().putBoolean(P_ON, enabled).remove(P_ERR).apply();
-        if (enabled) ensureJob(c);
+        if (enabled) { ensureJob(c); scheduleTick(c); }
         else {
+            AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+            if (am != null) am.cancel(tickIntent(c, PendingIntent.FLAG_UPDATE_CURRENT));
+            prefs(c).edit().remove(P_NEXT).apply();
             bufFile(c).delete();
             JobScheduler js = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
             if (js != null) js.cancel(JOB_ID);
@@ -121,15 +128,72 @@ final class Mailer {
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
     }
 
-    /** 記到新通知後，過一會兒（預設 2 分鐘）寄一次：不只靠系統 15 分鐘的排程（省電時常被延後好幾個小時）。已經排了就不重複排。 */
-    static void scheduleSoon(Context c, long delayMs) {
+    // ---- 每 5 分鐘一次：精準鬧鐘 ----
+
+    static long nextAt(Context c) { return prefs(c).getLong(P_NEXT, 0); }
+
+    private static PendingIntent tickIntent(Context c, int flags) {
+        return PendingIntent.getBroadcast(c, TICK_CODE, new Intent(c, TickReceiver.class), flags | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    static boolean canExact(Context c) {
+        AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+        return am != null && am.canScheduleExactAlarms();
+    }
+
+    /** 排下一次（現在起 5 分鐘後）；記下時間給畫面倒數。沒有精準鬧鐘權限就退而求其次（會被系統延後）。 */
+    static void scheduleTick(Context c) {
         try {
-            JobScheduler js = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
-            if (js == null || js.getPendingJob(JOB_ONCE) != null) return;
-            js.schedule(new JobInfo.Builder(JOB_ONCE, new ComponentName(c, MailerJob.class))
-                    .setMinimumLatency(delayMs).setOverrideDeadline(delayMs + 3 * 60_000L)
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
+            AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            long next = System.currentTimeMillis() + INTERVAL_MS;
+            prefs(c).edit().putLong(P_NEXT, next).apply();
+            PendingIntent pi = tickIntent(c, PendingIntent.FLAG_UPDATE_CURRENT);
+            if (am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pi);
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pi);
         } catch (Exception ignored) { }
+    }
+
+    /** 鬧鐘響了：先排好下一次（寄信萬一被系統中斷，下一次還在），再把待寄的寄出。 */
+    static void tick(Context c) {
+        if (!on(c)) return;
+        scheduleTick(c);
+        if (configured(c)) runIfDue(c);
+    }
+
+    /** 確認鬧鐘還在跑：沒排過、或已經逾時很久（手機重開、鬧鐘被清掉）就立刻補一次。開 App、服務重新連上、開機、備用排程都會呼叫。 */
+    static void ensureTick(Context c) {
+        if (!on(c)) return;
+        long next = nextAt(c), now = System.currentTimeMillis();
+        boolean overdue = next == 0 || now > next + 30_000L;
+        boolean missing = tickIntent(c, PendingIntent.FLAG_NO_CREATE) == null;
+        if (overdue) new Thread(() -> tick(c), "mailer-tick").start();
+        else if (missing) scheduleTick(c);
+    }
+
+    // ---- 有 root 時：讓系統不要殺它、不要延後 ----
+
+    static String rootState(Context c) { return prefs(c).getString(P_ROOT, ""); }
+
+    /** 有 root 就套用「不受電池最佳化、背景不受限、活躍分組、允許精準鬧鐘、通知存取」；沒有 root 就什麼都不做。要在背景執行緒呼叫。 */
+    static boolean applyRoot(Context c) {
+        String pkg = c.getPackageName();
+        String cmd = "dumpsys deviceidle whitelist +" + pkg
+                + "; cmd appops set " + pkg + " RUN_IN_BACKGROUND allow"
+                + "; cmd appops set " + pkg + " RUN_ANY_IN_BACKGROUND allow"
+                + "; cmd appops set " + pkg + " SCHEDULE_EXACT_ALARM allow"
+                + "; am set-standby-bucket " + pkg + " active"
+                + "; cmd notification allow_listener " + pkg + "/" + MailerListener.class.getName()
+                + "; true";
+        boolean ok = false;
+        try {
+            Process pr = new ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start();
+            try { pr.getOutputStream().close(); } catch (Exception ignored) { }
+            if (pr.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) ok = pr.exitValue() == 0;
+            else pr.destroy();
+        } catch (Exception e) { ok = false; }
+        prefs(c).edit().putString(P_ROOT, ok ? "ok" : "no").apply();
+        return ok;
     }
 
     // ---- 遮蔽與保護 ----
@@ -182,7 +246,6 @@ final class Mailer {
                 buf.put(o);
                 writeBuf(c, trim(buf, MAX_BUF));
             }
-            scheduleSoon(c, 2 * 60_000L);
         } catch (Exception ignored) { }
     }
 
