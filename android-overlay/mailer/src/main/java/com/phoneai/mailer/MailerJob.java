@@ -8,7 +8,9 @@ public class MailerJob extends JobService {
     @Override public boolean onStartJob(JobParameters params) {
         new Thread(() -> {
             try { Mailer.runIfDue(this); } catch (Exception ignored) { }
-            jobFinished(params, false);
+            // 臨時排的那個（記到通知後 2 分鐘）：寄完還有剩（失敗、沒網路、一次寄不完）就請系統稍後重試
+            boolean again = params.getJobId() == Mailer.JOB_ONCE && Mailer.on(this) && Mailer.configured(this) && Mailer.pending(this) > 0;
+            jobFinished(params, again);
         }, "mailer-run").start();
         return true;
     }

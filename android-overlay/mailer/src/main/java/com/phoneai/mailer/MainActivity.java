@@ -50,13 +50,18 @@ public class MainActivity extends Activity {
         button(box, t("2. 用 Google 登入（授權寄信）", "2. Sign in with Google (allow sending)"), v -> signIn());
         button(box, t("3. 寄一封測試信", "3. Send a test email"), v -> test());
         button(box, t("4. 開啟並儲存", "4. Turn on and save"), v -> save(true));
+        button(box, t("立即寄出待寄通知", "Send pending notifications now"), v -> sendNow());
         button(box, t("關閉", "Turn off"), v -> save(false));
         ScrollView sv = new ScrollView(this);
         sv.addView(box);
         setContentView(sv);
     }
 
-    @Override protected void onResume() { super.onResume(); refresh(); }
+    @Override protected void onResume() {
+        super.onResume();
+        if (Mailer.on(this) && Mailer.configured(this) && Mailer.pending(this) > 0) Mailer.scheduleSoon(getApplicationContext(), 5_000L);   // 打開 App 時順便把卡住的待寄通知寄掉
+        refresh();
+    }
 
     private EditText field(LinearLayout box, String hint, int variation) {
         EditText e = new EditText(this);
@@ -119,6 +124,17 @@ public class MainActivity extends Activity {
             String err = Mailer.sendMail(app, "[Vertex] 測試信", "這是 Vertex 通知信的測試信，收到代表寄信設定正確。");
             runOnUiThread(() -> toast(err == null ? t("測試信已寄出，請到收件信箱確認", "Test email sent; check the recipient mailbox") : err));
         }, "mailer-test").start();
+    }
+
+    private void sendNow() {
+        if (!fieldsOk(true)) return;
+        saveFields();
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            int n = Mailer.pending(app);
+            String err = n == 0 ? null : Mailer.sendNow(app);
+            runOnUiThread(() -> { toast(n == 0 ? t("沒有待寄的通知", "Nothing pending") : err == null ? t("已寄出", "Sent") : err); refresh(); });
+        }, "mailer-now").start();
     }
 
     private void save(boolean enable) {

@@ -24,7 +24,7 @@ final class Mailer {
     private Mailer() { }
 
     private static final String P_ON = "on", P_CID = "cid", P_EMAIL = "email", P_TO = "to", P_LAST = "last", P_ERR = "err";
-    static final int MAX_BUF = 300, MAX_PER_MAIL = 100, MIN_GAP_MIN = 14, MAX_TEXT = 300, JOB_ID = 7301;
+    static final int MAX_BUF = 300, MAX_PER_MAIL = 100, MIN_GAP_MIN = 3, MAX_TEXT = 300, JOB_ID = 7301, JOB_ONCE = 7302;
     private static final Object LOCK = new Object();
 
     private static final Pattern PKG_PROTECTED = Pattern.compile(
@@ -121,6 +121,17 @@ final class Mailer {
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
     }
 
+    /** 記到新通知後，過一會兒（預設 2 分鐘）寄一次：不只靠系統 15 分鐘的排程（省電時常被延後好幾個小時）。已經排了就不重複排。 */
+    static void scheduleSoon(Context c, long delayMs) {
+        try {
+            JobScheduler js = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+            if (js == null || js.getPendingJob(JOB_ONCE) != null) return;
+            js.schedule(new JobInfo.Builder(JOB_ONCE, new ComponentName(c, MailerJob.class))
+                    .setMinimumLatency(delayMs).setOverrideDeadline(delayMs + 3 * 60_000L)
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
+        } catch (Exception ignored) { }
+    }
+
     // ---- 遮蔽與保護 ----
 
     /** 遮掉看起來像驗證碼的數字（句子裡有驗證碼、OTP、code、密碼這類字時，4～8 位數字一律遮掉）。 */
@@ -171,6 +182,7 @@ final class Mailer {
                 buf.put(o);
                 writeBuf(c, trim(buf, MAX_BUF));
             }
+            scheduleSoon(c, 2 * 60_000L);
         } catch (Exception ignored) { }
     }
 
