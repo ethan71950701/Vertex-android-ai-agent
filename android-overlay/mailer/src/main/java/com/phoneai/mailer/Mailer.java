@@ -26,9 +26,10 @@ import java.util.regex.Pattern;
 final class Mailer {
     private Mailer() { }
 
-    private static final String P_ON = "on", P_CID = "cid", P_EMAIL = "email", P_TO = "to", P_LAST = "last", P_ERR = "err", P_NEXT = "next", P_ROOT = "root";
+    private static final String P_ON = "on", P_CID = "cid", P_EMAIL = "email", P_TO = "to", P_LAST = "last", P_ERR = "err", P_NEXT = "next", P_ROOT = "root", P_INT = "interval_min";
     static final int MAX_BUF = 300, MAX_PER_MAIL = 100, MIN_GAP_MIN = 1, MAX_TEXT = 300, JOB_ID = 7301, TICK_CODE = 7303;
-    static final long INTERVAL_MS = 5 * 60_000L;   // 固定每 5 分鐘檢查一次，有待寄通知才寄
+    /** 寄信間隔（分鐘）：預設 30，使用者可在畫面上改，限 1～1440（一天）。 */
+    static final int DEFAULT_INTERVAL_MIN = 30, MIN_INTERVAL_MIN = 1, MAX_INTERVAL_MIN = 1440;
     private static final Object LOCK = new Object();
 
     private static final Pattern PKG_PROTECTED = Pattern.compile(
@@ -43,6 +44,29 @@ final class Mailer {
     static String to(Context c) { return prefs(c).getString(P_TO, ""); }
     static String lastError(Context c) { return prefs(c).getString(P_ERR, ""); }
     static long lastSent(Context c) { return prefs(c).getLong(P_LAST, 0); }
+    static int intervalMin(Context c) { return clampInterval(prefs(c).getInt(P_INT, DEFAULT_INTERVAL_MIN)); }
+    static long intervalMs(Context c) { return intervalMin(c) * 60_000L; }
+
+    /** 超出 1～1440 的值拉回範圍內（舊版或被改壞的設定也不會變成 0 分鐘狂寄）。 */
+    static int clampInterval(int m) { return Math.max(MIN_INTERVAL_MIN, Math.min(MAX_INTERVAL_MIN, m)); }
+
+    /** 解析畫面上填的分鐘數：空白代表預設 30；不是整數或不在 1～1440 回傳 -1。 */
+    static int parseIntervalMin(String s) {
+        String v = s == null ? "" : s.trim();
+        if (v.isEmpty()) return DEFAULT_INTERVAL_MIN;
+        try {
+            int m = Integer.parseInt(v);
+            return m >= MIN_INTERVAL_MIN && m <= MAX_INTERVAL_MIN ? m : -1;
+        } catch (NumberFormatException e) { return -1; }
+    }
+
+    /** 存寄信間隔；開著的話馬上用新的間隔重排下一次。 */
+    static void setIntervalMin(Context c, int m) {
+        int v = clampInterval(m);
+        if (v == intervalMin(c) && prefs(c).contains(P_INT)) return;
+        prefs(c).edit().putInt(P_INT, v).apply();
+        if (on(c)) scheduleTick(c);
+    }
 
     private static File secretFile(Context c) { return new File(c.getFilesDir(), "client_secret"); }
     private static File tokenFile(Context c) { return new File(c.getFilesDir(), "refresh_token"); }
@@ -128,7 +152,7 @@ final class Mailer {
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
     }
 
-    // ---- 每 5 分鐘一次：精準鬧鐘 ----
+    // ---- 依使用者設定的間隔（預設 30 分鐘）：精準鬧鐘 ----
 
     static long nextAt(Context c) { return prefs(c).getLong(P_NEXT, 0); }
 
@@ -141,12 +165,12 @@ final class Mailer {
         return am != null && am.canScheduleExactAlarms();
     }
 
-    /** 排下一次（現在起 5 分鐘後）；記下時間給畫面倒數。沒有精準鬧鐘權限就退而求其次（會被系統延後）。 */
+    /** 排下一次（現在起「寄信間隔」分鐘後）；記下時間給畫面倒數。沒有精準鬧鐘權限就退而求其次（會被系統延後）。 */
     static void scheduleTick(Context c) {
         try {
             AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
             if (am == null) return;
-            long next = System.currentTimeMillis() + INTERVAL_MS;
+            long next = System.currentTimeMillis() + intervalMs(c);
             prefs(c).edit().putLong(P_NEXT, next).apply();
             PendingIntent pi = tickIntent(c, PendingIntent.FLAG_UPDATE_CURRENT);
             if (am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pi);
@@ -198,12 +222,36 @@ final class Mailer {
 
     // ---- 遮蔽與保護 ----
 
-    /** 遮掉看起來像驗證碼的數字（句子裡有驗證碼、OTP、code、密碼這類字時，4～8 位數字一律遮掉）。 */
-    static String redact(String t) {
-        if (t == null) return "";
-        if (t.matches("(?is).*(驗證碼|验证码|認證碼|认证码|驗證|密碼|密码|一次性|otp|passcode|verification|security code|\\bcode\\b).*"))
-            t = t.replaceAll("(?<!\\d)\\d{4,8}(?!\\d)", "[已遮蔽]");
-        return t;
+    /** 這則通知裡有沒有提到驗證碼、密碼這類字（標題和內容合起來看）。 */
+    private static final Pattern CODE_WORD = Pattern.compile(
+            "驗證碼|验证码|認證碼|认证码|驗證|验证|密碼|密码|一次性|安全碼|安全码|登入碼|登录码|確認碼|确认码|動態碼|动态码|otp|passcode|verification|security code|\\bcode\\b|\\bpin\\b",
+            Pattern.CASE_INSENSITIVE);
+    /**
+     * 4～8 位、前後沒有接其他數字的數字。日期（2026-12-11、12/11/2026）、時間、小數與版本號（1.0.1941）不算：
+     * 前面是「數字-」「數字/」「數字.」「數字:」，或後面接「-數字」「/數字」「.數字」「:數字」的都跳過。句尾的句點不影響（「123456.」照樣遮）。
+     */
+    private static final Pattern CODE_DIGITS = Pattern.compile("(?<!\\d)(?<!\\d[-/.:])\\d{4,8}(?!\\d)(?![-/.:]\\d)");
+
+    /** 只有一段文字時的遮蔽（標題、內容分開的請用兩個參數的版本）。 */
+    static String redact(String t) { return redact(t, "")[0]; }
+
+    /**
+     * 遮掉看起來像驗證碼的數字：標題或內容任一處提到驗證碼、OTP、code、密碼這類字時，兩邊的 4～8 位數字都遮掉（日期、時間、版本號除外）。
+     * 以前標題、內容分開判斷：標題寫「驗證碼」、內容只有「123456」時反而不會遮。回傳 {標題, 內容}。
+     */
+    static String[] redact(String title, String text) {
+        String t = title == null ? "" : title, x = text == null ? "" : text;
+        if (!CODE_WORD.matcher(t + "\n" + x).find()) return new String[]{t, x};
+        return new String[]{CODE_DIGITS.matcher(t).replaceAll("[已遮蔽]"), CODE_DIGITS.matcher(x).replaceAll("[已遮蔽]")};
+    }
+
+    /**
+     * 是不是本 App 自己寄出的信所跳的通知（例如手機上 Gmail 收到摘要信時的通知）。這種不能記：
+     * 不然每寄一封摘要，Gmail 就跳一則通知，下一輪又把它寄出去，變成每一輪都自己寄信給自己、永遠停不下來。
+     */
+    static boolean isOwnMail(String title, String text) {
+        String all = (title == null ? "" : title) + "\n" + (text == null ? "" : text);
+        return all.contains("[Vertex] 通知摘要") || all.contains("【Vertex 手機通知摘要】") || all.contains("[Vertex] 測試信");
     }
 
     static boolean isProtected(String label, String pkg) {
@@ -232,8 +280,11 @@ final class Mailer {
             CharSequence title = n.extras.getCharSequence(Notification.EXTRA_TITLE);
             CharSequence text = n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
             if (text == null) text = n.extras.getCharSequence(Notification.EXTRA_TEXT);
-            String tt = title == null ? "" : redact(title.toString());
-            String tx = text == null ? "" : redact(text.toString().replaceAll("\\s+", " ").trim());
+            String rawTitle = title == null ? "" : title.toString();
+            String rawText = text == null ? "" : text.toString().replaceAll("\\s+", " ").trim();
+            if (isOwnMail(rawTitle, rawText)) return;   // 自己寄的摘要信跳的通知：記了會無限循環
+            String[] red = redact(rawTitle, rawText);
+            String tt = red[0], tx = red[1];
             if (tt.isEmpty() && tx.isEmpty()) return;
             if (tx.length() > MAX_TEXT) tx = tx.substring(0, MAX_TEXT) + "…";
             JSONObject o = new JSONObject().put("app", app).put("t", sbn.getPostTime()).put("title", tt).put("text", tx);

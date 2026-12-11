@@ -67,6 +67,8 @@ final class RemoteControl {
 
     private static McpServerCore.Result call(Context c, String peer, String name, JSONObject a) throws Exception {
         if (!enabled(c)) return McpServerCore.Result.fail("Remote control was turned off on the phone.");
+        // 手機上有確認框在等使用者回答：一律不執行。不然遠端可以從另一條連線點「是」，自己同意自己剛要求的敏感操作。
+        if (ConfirmActivity.anyOpen()) return McpServerCore.Result.fail("The phone is waiting for the user to answer a confirmation. Wait for that answer, then try again.");
         String who = TransferStore.nameOf(c, peer);
         notice(c, who, what(name, a));
         TransferStore.log(c, String.format(L.t("「%s」遠端操作：%s"), who, what(name, a)));

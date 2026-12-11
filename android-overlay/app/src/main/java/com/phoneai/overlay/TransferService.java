@@ -28,6 +28,18 @@ public class TransferService extends Service {
         String peerId, name, sas;
         byte[] key;
         volatile String state = "waiting";
+        final long at = System.currentTimeMillis();
+    }
+
+    /** 一筆等待核對的配對請求，最多保留這麼久；過期後才讓新的請求取代它。 */
+    static final long PENDING_TTL_MS = 120_000L;
+
+    /**
+     * 新的配對請求要不要取代目前這一筆：目前沒有、已經答過、或等太久才取代。
+     * 等待核對中的請求不能被取代：不然同一個 Wi-Fi 裡的人可以在使用者按「相符」前，把等待中的金鑰換成自己的。
+     */
+    static boolean mayReplace(Pending cur, long now) {
+        return cur == null || !"waiting".equals(cur.state) || now - cur.at > PENDING_TTL_MS;
     }
 
     static volatile Pending pending;
@@ -94,10 +106,10 @@ public class TransferService extends Service {
         pairUntil = 0;
     }
 
-    /** 使用者核對確認碼相符：存下這個裝置與長期金鑰。 */
-    static void acceptPending(Context c) {
+    /** 使用者核對確認碼相符：存下這個裝置與長期金鑰。只接受畫面上顯示的那一筆（shown），不是按下去當下 pending 裡的東西。 */
+    static void acceptPending(Context c, Pending shown) {
         Pending p = pending;
-        if (p == null || !"waiting".equals(p.state)) return;
+        if (p == null || p != shown || !"waiting".equals(p.state)) return;
         TransferStore.Peer peer = new TransferStore.Peer();
         peer.id = p.peerId;
         peer.name = p.name;
@@ -108,9 +120,8 @@ public class TransferService extends Service {
         closePairing();
     }
 
-    static void rejectPending() {
-        Pending p = pending;
-        if (p != null) p.state = "rejected";
+    static void rejectPending(Pending shown) {
+        if (shown != null) shown.state = "rejected";
     }
 
     @Override
@@ -168,7 +179,9 @@ public class TransferService extends Service {
                 p.name = peerName;
                 p.key = key;
                 p.sas = sas;
-                pending = p;
+                synchronized (TransferService.class) {   // 兩個請求同時進來時，檢查與設定要一起做
+                    if (mayReplace(pending, System.currentTimeMillis())) pending = p;   // 等待核對中的請求不給後來的覆蓋
+                }
             }
 
             @Override
