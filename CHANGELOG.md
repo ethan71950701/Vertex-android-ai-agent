@@ -5,6 +5,8 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+## 1.0.1937
+
 - 新增獨立小 App「Vertex 通知信」（Release 裡的 VertexMailer.apk，不用裝在 Vertex 裡）：通知一出現就記下來，大約每 15 分鐘整理成一封信，用專用寄信帳號的 Gmail（應用程式密碼）寄到你指定的信箱，方便用 Claude Duet 等工具的 Gmail 連接器讀；預設關閉、不經過 AI，銀行與支付類 App 不記、驗證碼遮掉、權限只有通知存取與網路｜New standalone app "Vertex Notification Mailer" (VertexMailer.apk in the Release; not part of Vertex): records notifications as they arrive and emails them in batches about every 15 minutes from a dedicated sender Gmail account (app password) to a mailbox you choose, so tools like Claude Duet can read them via a Gmail connector; off by default, no AI, banking and payment apps skipped, verification codes masked, only notification access and network permissions
 - 互傳瀏覽對方資料夾時，圖片和影片會顯示縮圖；新增「大圖」模式（三欄縮圖），點圖片可以先看大圖再決定要不要接收（對方也要更新到這一版）｜When browsing a paired device, photos and videos now show thumbnails; new "Grid" view (three-column thumbnails), and tapping a photo shows it full size before you receive it (the other device needs this version too)
 
