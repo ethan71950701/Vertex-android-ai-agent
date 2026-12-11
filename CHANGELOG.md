@@ -5,6 +5,8 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+## 1.0.1938
+
 - 修正「Vertex 通知信」貼上應用程式密碼時，Google 顯示的特殊空格沒去掉導致 Gmail 拒絕登入；登入失敗時會顯示目前密碼幾碼｜Fix: Vertex Notification Mailer now strips the special spaces Google shows in app passwords (which caused Gmail to reject sign-in); a failed sign-in now shows the password length
 
 ## 1.0.1937
