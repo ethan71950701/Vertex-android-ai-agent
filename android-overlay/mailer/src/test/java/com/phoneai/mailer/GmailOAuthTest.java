@@ -54,7 +54,7 @@ public class GmailOAuthTest {
         try (GmailOAuth.Loopback lb = new GmailOAuth.Loopback()) {
             int port = Integer.parseInt(lb.redirectUri().substring(lb.redirectUri().lastIndexOf(':') + 1));
             Thread t = new Thread(() -> {
-                try { hit(port, "GET /favicon.ico HTTP/1.1"); hit(port, "GET /?code=abc&state=xyz HTTP/1.1"); } catch (Exception ignored) { }
+                try { new Socket("127.0.0.1", port).close(); hit(port, "GET /favicon.ico HTTP/1.1"); hit(port, "GET /?code=abc&state=xyz HTTP/1.1"); } catch (Exception ignored) { }
             });
             t.start();
             Map<String, String> p = lb.await(10);

@@ -94,25 +94,32 @@ final class GmailOAuth {
         String redirectUri() { return "http://127.0.0.1:" + ss.getLocalPort(); }
 
         Map<String, String> await(int seconds) throws Exception {
-            ss.setSoTimeout(seconds * 1000);
             long end = System.currentTimeMillis() + seconds * 1000L;
             while (System.currentTimeMillis() < end) {
-                try (Socket s = ss.accept()) {
-                    s.setSoTimeout(5000);
-                    java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
+                Socket s;
+                try {
+                    ss.setSoTimeout((int) Math.max(1000, end - System.currentTimeMillis()));
+                    s = ss.accept();
+                } catch (java.net.SocketTimeoutException e) {
+                    break;
+                }
+                // 瀏覽器常會先開一條什麼都不送的預連線、或在收完回應前就斷線：這些單一連線的錯誤都略過，繼續等真正的回呼
+                try (Socket c = s) {
+                    c.setSoTimeout(5000);
+                    java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
                     Map<String, String> p = parseRequestLine(in.readLine());
                     boolean ok = p.containsKey("code") || p.containsKey("error");
                     String html = ok ? "<html><head><meta charset=utf-8></head><body style='font-family:sans-serif;padding:2em'><h2>授權完成</h2><p>可以回到 Vertex 通知信了。Authorization finished; you can go back to the app.</p></body></html>"
                             : "<html><body></body></html>";   // 瀏覽器順手要的 /favicon.ico 之類，忽略
                     byte[] b = html.getBytes(StandardCharsets.UTF_8);
-                    OutputStream o = s.getOutputStream();
-                    o.write(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + b.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
-                    o.write(b);
-                    o.flush();
+                    try {
+                        OutputStream o = c.getOutputStream();
+                        o.write(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + b.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                        o.write(b);
+                        o.flush();
+                    } catch (java.io.IOException ignored) { }   // 回應沒送完也沒關係，參數已經拿到了
                     if (ok) return p;
-                } catch (java.net.SocketTimeoutException e) {
-                    break;
-                }
+                } catch (java.io.IOException ignored) { }
             }
             throw new AuthException("等太久沒有完成 Google 登入，請再按一次", false);
         }
