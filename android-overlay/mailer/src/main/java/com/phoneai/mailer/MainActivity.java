@@ -23,7 +23,7 @@ public class MainActivity extends Activity {
     private final Runnable clock = new Runnable() {
         @Override public void run() { updateCountdown(); ui.postDelayed(this, 1000); }
     };
-    private EditText eCid, eSecret, eTo, eInterval;
+    private EditText eCid, eSecret, eTo, eInterval, eDaily;
 
     static String t(String zh, String en) { return Locale.getDefault().getLanguage().startsWith("zh") ? zh : en; }
 
@@ -38,8 +38,8 @@ public class MainActivity extends Activity {
         title.setTextSize(22);
         box.addView(title);
         TextView info = new TextView(this);
-        info.setText(t("通知出現時先記下來，每隔一段時間（預設 30 分鐘，可在下面改）整理成一封信寄出，方便用 Claude Duet 等工具的 Gmail 連接器讀取。有 root 時，寄信前還會讀系統的「通知紀錄」，補上這個 App 沒在跑、或已經被滑掉而漏記的通知（系統的通知紀錄要開著）。不經過 AI；銀行、支付、密碼管理類的 App 不記，驗證碼會遮掉。用 Google 登入只授權「寄信」，這個 App 讀不了你的信箱。Client ID 與 Secret 要先到 Google Cloud 建立（步驟見專案說明 docs/MAILER_OAUTH.md）。",
-                "Notifications are recorded as they arrive and emailed as one digest at a set interval (30 minutes by default; change it below), so tools like Claude Duet can read them through a Gmail connector. With root, it also reads the system's notification history before each send, to add notifications it missed while it wasn't running or that were already swiped away (the system's notification history must be on). No AI involved; banking, payment and password apps are skipped and verification codes are masked. Google sign-in only grants permission to send mail; this app cannot read your mailbox. Create the Client ID and Secret in Google Cloud first (steps in docs/MAILER_OAUTH.md)."));
+        info.setText(t("通知出現時先記下來，每隔一段時間（預設 30 分鐘），或每天固定時間（可在下面設），整理成信寄出，方便用 Claude Duet 等工具的 Gmail 連接器讀取。有 root 時，寄信前還會讀系統的「通知紀錄」，補上這個 App 沒在跑、或已經被滑掉而漏記的通知（系統的通知紀錄要開著）。不經過 AI；銀行、支付、密碼管理類的 App 不記，驗證碼會遮掉。用 Google 登入只授權「寄信」，這個 App 讀不了你的信箱。Client ID 與 Secret 要先到 Google Cloud 建立（步驟見專案說明 docs/MAILER_OAUTH.md）。",
+                "Notifications are recorded as they arrive and emailed as a digest at a set interval (30 minutes by default) or once a day at a set time (set below), so tools like Claude Duet can read them through a Gmail connector. With root, it also reads the system's notification history before each send, to add notifications it missed while it wasn't running or that were already swiped away (the system's notification history must be on). No AI involved; banking, payment and password apps are skipped and verification codes are masked. Google sign-in only grants permission to send mail; this app cannot read your mailbox. Create the Client ID and Secret in Google Cloud first (steps in docs/MAILER_OAUTH.md)."));
         info.setPadding(0, p / 2, 0, p / 2);
         box.addView(info);
         countdown = new TextView(this);
@@ -64,7 +64,17 @@ public class MainActivity extends Activity {
         eInterval.setInputType(InputType.TYPE_CLASS_NUMBER);
         eInterval.setText(String.valueOf(Mailer.intervalMin(this)));
         box.addView(eInterval);
-        button(box, t("儲存寄信間隔", "Save send interval"), v -> saveInterval());
+        TextView lDaily = new TextView(this);
+        lDaily.setText(t("或每天固定時間寄一次，一封寄整天的（例如 19:30；留空就照上面的間隔）", "Or send once a day at a set time, one mail for the whole day (e.g. 19:30; leave empty to use the interval above)"));
+        lDaily.setPadding(0, p / 2, 0, 0);
+        box.addView(lDaily);
+        eDaily = new EditText(this);
+        eDaily.setHint(t("例如 19:30", "e.g. 19:30"));
+        eDaily.setSingleLine(true);
+        eDaily.setInputType(InputType.TYPE_CLASS_DATETIME | InputType.TYPE_DATETIME_VARIATION_TIME);
+        eDaily.setText(Mailer.formatDailyAt(Mailer.dailyAt(this)));
+        box.addView(eDaily);
+        button(box, t("儲存寄信時間", "Save send schedule"), v -> saveInterval());
         button(box, t("1. 開啟通知存取", "1. Grant notification access"), v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
         button(box, t("2. 用 Google 登入（授權寄信）", "2. Sign in with Google (allow sending)"), v -> signIn());
         button(box, t("3. 寄一封測試信", "3. Send a test email"), v -> test());
@@ -94,7 +104,8 @@ public class MainActivity extends Activity {
         long left = Mailer.nextAt(this) - System.currentTimeMillis();
         int pending = Mailer.pending(this);
         String line;
-        if (left > 0) line = String.format(Locale.US, t("下次寄信倒數 %d:%02d", "Next send in %d:%02d"), left / 60000, (left / 1000) % 60);
+        if (left >= 3_600_000L) line = String.format(Locale.US, t("下次寄信倒數 %d:%02d:%02d", "Next send in %d:%02d:%02d"), left / 3_600_000L, (left / 60000) % 60, (left / 1000) % 60);
+        else if (left > 0) line = String.format(Locale.US, t("下次寄信倒數 %d:%02d", "Next send in %d:%02d"), left / 60000, (left / 1000) % 60);
         else line = t("正在寄信／等系統叫醒…", "Sending / waiting for the alarm…");
         countdown.setText(line + "\n" + (pending > 0 ? String.format(Locale.US, t("待寄 %d 則", "%d pending"), pending) : t("目前沒有待寄通知（沒有通知就不會寄信）", "Nothing pending (no email is sent without notifications)")));
         if (left < -35_000L) Mailer.ensureTick(getApplicationContext());
@@ -124,7 +135,8 @@ public class MainActivity extends Activity {
     private void refresh() {
         StringBuilder sb = new StringBuilder();
         sb.append(Mailer.on(this) ? (Mailer.configured(this) ? t("狀態：開啟，寄到 ", "Status: on, sending to ") + Mailer.to(this) : t("狀態：開啟但還沒設好", "Status: on, but not fully set up")) : t("狀態：關閉", "Status: off"));
-        sb.append('\n').append(String.format(Locale.US, t("寄信間隔：每 %d 分鐘", "Send interval: every %d minutes"), Mailer.intervalMin(this)));
+        if (Mailer.daily(this)) sb.append('\n').append(t("寄信時間：每天 ", "Send time: daily at ")).append(Mailer.formatDailyAt(Mailer.dailyAt(this))).append(t("，一封寄整天的", ", one mail for the whole day"));
+        else sb.append('\n').append(String.format(Locale.US, t("寄信間隔：每 %d 分鐘", "Send interval: every %d minutes"), Mailer.intervalMin(this)));
         sb.append('\n').append(Mailer.signedIn(this) ? t("Google 登入：已授權 ", "Google sign-in: authorized ") + Mailer.email(this) : t("Google 登入：還沒授權（按第 2 步）", "Google sign-in: not authorized (step 2)"));
         sb.append('\n').append(listenerEnabled() ? t("通知存取：已開啟", "Notification access: granted") : t("通知存取：還沒開啟（按第 1 步）", "Notification access: not granted (step 1)"));
         sb.append('\n').append(t("待寄通知：", "Pending notifications: ")).append(Mailer.pending(this));
@@ -145,6 +157,8 @@ public class MainActivity extends Activity {
         eSecret.setText("");
         int m = Mailer.parseIntervalMin(eInterval.getText().toString());
         if (m > 0) { Mailer.setIntervalMin(this, m); eInterval.setText(String.valueOf(m)); }
+        int d = Mailer.parseDailyAt(eDaily.getText().toString());
+        if (d != -1) { Mailer.setDailyAt(this, d); eDaily.setText(Mailer.formatDailyAt(Mailer.dailyAt(this))); }
     }
 
     private boolean intervalOk() {
@@ -153,19 +167,29 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    /** 只改寄信間隔：開著的話下一次馬上改用新的間隔。 */
+    private boolean dailyOk() {
+        if (Mailer.parseDailyAt(eDaily.getText().toString()) != -1) return true;
+        toast(t("每天寄信的時間請填像 19:30 這樣（24 小時制），不用就留空", "Daily send time must look like 19:30 (24-hour), or leave it empty"));
+        return false;
+    }
+
+    /** 只改寄信間隔與每天寄信時間：開著的話下一次馬上照新的設定。 */
     private void saveInterval() {
-        if (!intervalOk()) return;
+        if (!intervalOk() || !dailyOk()) return;
         int m = Mailer.parseIntervalMin(eInterval.getText().toString());
         Mailer.setIntervalMin(this, m);
         eInterval.setText(String.valueOf(m));
-        toast(String.format(Locale.US, t("已改成每 %d 分鐘寄一次", "Now sending every %d minutes"), m));
+        int d = Mailer.parseDailyAt(eDaily.getText().toString());
+        Mailer.setDailyAt(this, d);
+        eDaily.setText(Mailer.formatDailyAt(Mailer.dailyAt(this)));
+        toast(Mailer.daily(this) ? t("已改成每天 ", "Now sending daily at ") + Mailer.formatDailyAt(Mailer.dailyAt(this)) + t(" 寄一次", "")
+                : String.format(Locale.US, t("已改成每 %d 分鐘寄一次", "Now sending every %d minutes"), m));
         updateCountdown();
         refresh();
     }
 
     private boolean fieldsOk(boolean needSignIn) {
-        if (!intervalOk()) return false;
+        if (!intervalOk() || !dailyOk()) return false;
         boolean ok = !eCid.getText().toString().trim().isEmpty() && (Mailer.hasSecret(this) || !eSecret.getText().toString().trim().isEmpty()) && MailMsg.valid(eTo.getText().toString().trim());
         if (!ok) { toast(t("Client ID、Client Secret 或收件地址不完整", "Client ID, Client Secret or recipient is incomplete")); return false; }
         if (needSignIn && !Mailer.signedIn(this)) { toast(t("還沒用 Google 登入授權（按第 2 步）", "Not signed in with Google yet (step 2)")); return false; }
