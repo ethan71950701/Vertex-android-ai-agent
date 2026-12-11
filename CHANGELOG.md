@@ -5,6 +5,8 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+- 「Vertex 通知信」有 root 時，寄信前會讀系統的「通知紀錄」，補上它沒在跑、或通知已經被滑掉而漏記的（只補開啟之後的，不會重複寄；系統的通知紀錄要開著，畫面會顯示讀不讀得到）；沒有 root 照舊只用通知存取｜Vertex Notification Mailer: with root, it now reads the system notification history before each send and adds notifications it missed while not running or that were already swiped away (only ones after it was turned on, never sent twice; the system notification history must be on, and the screen shows whether it can be read); without root it still uses notification access only
+
 ## 1.0.1946
 
 - 「Vertex 通知信」寄信間隔改成預設每 30 分鐘，可在畫面上自己填幾分鐘（1～1440），改完下一次馬上照新的間隔｜Vertex Notification Mailer now sends every 30 minutes by default, and you can set your own interval in minutes (1-1440) on its screen; the next send follows the new interval right away

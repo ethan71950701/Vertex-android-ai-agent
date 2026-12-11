@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
 final class Mailer {
     private Mailer() { }
 
-    private static final String P_ON = "on", P_CID = "cid", P_EMAIL = "email", P_TO = "to", P_LAST = "last", P_ERR = "err", P_NEXT = "next", P_ROOT = "root", P_INT = "interval_min";
+    private static final String P_ON = "on", P_CID = "cid", P_EMAIL = "email", P_TO = "to", P_LAST = "last", P_ERR = "err", P_NEXT = "next", P_ROOT = "root", P_INT = "interval_min", P_HFROM = "hist_from", P_HIST = "hist";
     static final int MAX_BUF = 300, MAX_PER_MAIL = 100, MIN_GAP_MIN = 1, MAX_TEXT = 300, JOB_ID = 7301, TICK_CODE = 7303;
     /** 寄信間隔（分鐘）：預設 30，使用者可在畫面上改，限 1～1440（一天）。 */
     static final int DEFAULT_INTERVAL_MIN = 30, MIN_INTERVAL_MIN = 1, MAX_INTERVAL_MIN = 1440;
@@ -71,6 +71,8 @@ final class Mailer {
     private static File secretFile(Context c) { return new File(c.getFilesDir(), "client_secret"); }
     private static File tokenFile(Context c) { return new File(c.getFilesDir(), "refresh_token"); }
     private static File bufFile(Context c) { return new File(c.getFilesDir(), "buf.json"); }
+    /** 記過的通知（鍵 → 發出時間），避免通知存取和通知紀錄兩邊來的同一則寄兩次；只留 48 小時內的。 */
+    private static File seenFile(Context c) { return new File(c.getFilesDir(), "seen.json"); }
 
     private static String readPrivate(File f) {
         try { return new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim(); }
@@ -99,12 +101,15 @@ final class Mailer {
 
     static void setEnabled(Context c, boolean enabled) {
         prefs(c).edit().putBoolean(P_ON, enabled).remove(P_ERR).apply();
-        if (enabled) { ensureJob(c); scheduleTick(c); }
-        else {
+        if (enabled) {
+            prefs(c).edit().putLong(P_HFROM, System.currentTimeMillis()).apply();   // 通知紀錄只補「開啟之後」的，不會一開就把前一天的全寄出去
+            ensureJob(c); scheduleTick(c);
+        } else {
             AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
             if (am != null) am.cancel(tickIntent(c, PendingIntent.FLAG_UPDATE_CURRENT));
-            prefs(c).edit().remove(P_NEXT).apply();
+            prefs(c).edit().remove(P_NEXT).remove(P_HFROM).remove(P_HIST).apply();
             bufFile(c).delete();
+            seenFile(c).delete();
             JobScheduler js = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
             if (js != null) js.cancel(JOB_ID);
         }
@@ -280,15 +285,12 @@ final class Mailer {
             CharSequence title = n.extras.getCharSequence(Notification.EXTRA_TITLE);
             CharSequence text = n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
             if (text == null) text = n.extras.getCharSequence(Notification.EXTRA_TEXT);
-            String rawTitle = title == null ? "" : title.toString();
-            String rawText = text == null ? "" : text.toString().replaceAll("\\s+", " ").trim();
-            if (isOwnMail(rawTitle, rawText)) return;   // 自己寄的摘要信跳的通知：記了會無限循環
-            String[] red = redact(rawTitle, rawText);
-            String tt = red[0], tx = red[1];
-            if (tt.isEmpty() && tx.isEmpty()) return;
-            if (tx.length() > MAX_TEXT) tx = tx.substring(0, MAX_TEXT) + "…";
-            JSONObject o = new JSONObject().put("app", app).put("t", sbn.getPostTime()).put("title", tt).put("text", tx);
+            JSONObject o = item(app, pkg, sbn.getPostTime(), title == null ? "" : title.toString(), text == null ? "" : text.toString());
+            if (o == null) return;
+            String tt = o.optString("title"), tx = o.optString("text");
             synchronized (LOCK) {
+                JSONObject seen = readSeen(c);
+                if (seen.has(o.optString("k"))) return;   // 通知紀錄那邊已經補過這一則
                 JSONArray buf = readBuf(c);
                 if (buf.length() > 0) {   // 同一個 App 同標題同內容連續出現（更新通知）不重複記
                     JSONObject last = buf.getJSONObject(buf.length() - 1);
@@ -296,8 +298,125 @@ final class Mailer {
                 }
                 buf.put(o);
                 writeBuf(c, trim(buf, MAX_BUF));
+                seen.put(o.optString("k"), o.optLong("t"));
+                writeSeen(c, pruneSeen(seen, System.currentTimeMillis()));
             }
         } catch (Exception ignored) { }
+    }
+
+    /**
+     * 把一則通知整理成要寄的格式：自己寄的摘要信跳的通知不記（記了會無限循環）、驗證碼遮掉、內容最多 300 字；
+     * 沒有標題也沒有內容回傳 null。k 是判斷重複用的鍵（見 NotifHistory.key）。銀行／支付／密碼類 App 要在呼叫前先擋掉。
+     */
+    static JSONObject item(String app, String pkg, long time, String rawTitle, String rawBody) throws Exception {
+        String rt = rawTitle == null ? "" : rawTitle;
+        String rx = rawBody == null ? "" : rawBody.replaceAll("\\s+", " ").trim();
+        if (isOwnMail(rt, rx)) return null;
+        String[] red = redact(rt, rx);
+        String tt = red[0], tx = red[1];
+        if (tt.isEmpty() && tx.isEmpty()) return null;
+        if (tx.length() > MAX_TEXT) tx = tx.substring(0, MAX_TEXT) + "…";
+        return new JSONObject().put("app", app).put("t", time).put("title", tt).put("text", tx).put("k", NotifHistory.key(pkg, time, rt));
+    }
+
+    /** 同一個 App、同標題同內容、時間差 10 分鐘內，算同一則的更新（例如下載進度），不重複寄。 */
+    private static final long SAME_WINDOW = 10 * 60_000L, SEEN_KEEP = 48 * 3_600_000L;
+
+    /**
+     * 把從通知紀錄讀到的（已整理好的）通知補進待寄清單：記過的（seen 裡有）或待寄清單裡已有同一則的跳過，補進去的記到 seen。
+     * 回傳依時間排好的新清單。
+     */
+    static JSONArray addHistory(JSONArray buf, JSONObject seen, java.util.List<JSONObject> items) throws Exception {
+        java.util.List<JSONObject> all = new java.util.ArrayList<>();
+        for (int i = 0; i < buf.length(); i++) all.add(buf.getJSONObject(i));
+        for (JSONObject o : items) {
+            String k = o.optString("k");
+            if (k.isEmpty() || seen.has(k)) continue;
+            boolean dup = false;
+            for (JSONObject b : all) {
+                if (k.equals(b.optString("k"))
+                        || (b.optString("app").equals(o.optString("app")) && b.optString("title").equals(o.optString("title"))
+                            && b.optString("text").equals(o.optString("text")) && Math.abs(b.optLong("t") - o.optLong("t")) < SAME_WINDOW)) { dup = true; break; }
+            }
+            seen.put(k, o.optLong("t"));
+            if (!dup) all.add(o);
+        }
+        all.sort((a, b) -> Long.compare(a.optLong("t"), b.optLong("t")));
+        JSONArray out = new JSONArray();
+        for (JSONObject o : all) out.put(o);
+        return out;
+    }
+
+    /** 拿掉 48 小時前的鍵（系統的通知紀錄本來就只留約一天，更舊的不會再出現）。 */
+    static JSONObject pruneSeen(JSONObject seen, long now) {
+        JSONObject out = new JSONObject();
+        java.util.Iterator<String> it = seen.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            long t = seen.optLong(k);
+            if (now - t < SEEN_KEEP) { try { out.put(k, t); } catch (Exception ignored) { } }
+        }
+        return out;
+    }
+
+    // ---- 有 root 時：從系統的通知紀錄補回漏掉的通知 ----
+
+    /** 通知紀錄的讀取狀態（給畫面看）："ok"、"off"（系統的通知紀錄沒開）、"fail"（讀不到）、"noroot"、""（還沒讀過）。 */
+    static String historyState(Context c) { return prefs(c).getString(P_HIST, ""); }
+
+    /**
+     * 寄信前呼叫：有 root 就讀系統的通知紀錄，把「開啟之後」、還沒記過的通知補進待寄清單
+     * （通知信被系統關掉、還沒啟動、或通知已經被滑掉時漏記的）。沒有 root 或讀不到就什麼都不做，照原本的通知存取方式。
+     * 回傳補了幾則。要在背景執行緒呼叫。
+     */
+    private static volatile long lastMerge;
+
+    static int mergeHistory(Context c) {
+        if (!on(c)) return 0;
+        lastMerge = System.currentTimeMillis();
+        if (!"ok".equals(rootState(c))) { prefs(c).edit().putString(P_HIST, "noroot").apply(); return 0; }
+        NotifHistory.Result r = NotifHistory.read();
+        prefs(c).edit().putString(P_HIST, r.state == NotifHistory.OK ? "ok" : r.state == NotifHistory.OFF ? "off" : "fail").apply();
+        if (r.state != NotifHistory.OK || r.entries.isEmpty()) return 0;
+        long now = System.currentTimeMillis();
+        long from = prefs(c).getLong(P_HFROM, 0);
+        if (from == 0) {   // 舊版升級上來、沒有開啟時間：從上次寄信（沒寄過就從現在）開始補
+            from = lastSent(c) > 0 ? lastSent(c) : now;
+            prefs(c).edit().putLong(P_HFROM, from).apply();
+        }
+        long floor = Math.max(from, now - SEEN_KEEP + 3_600_000L);
+        java.util.List<JSONObject> items = new java.util.ArrayList<>();
+        java.util.Map<String, String> labels = new java.util.HashMap<>();
+        for (NotifHistory.Entry e : r.entries) {
+            if (e.time < floor || e.pkg.equals(c.getPackageName())) continue;
+            String app = labels.get(e.pkg);
+            if (app == null) { app = label(c, e.pkg); labels.put(e.pkg, app); }
+            if (isProtected(app, e.pkg)) continue;
+            try {
+                JSONObject o = item(app, e.pkg, e.time, e.title, e.text);
+                if (o != null) items.add(o);
+            } catch (Exception ignored) { }
+        }
+        if (items.isEmpty()) return 0;
+        synchronized (LOCK) {
+            try {
+                JSONArray buf = readBuf(c);
+                JSONObject seen = readSeen(c);
+                JSONArray merged = addHistory(buf, seen, items);
+                writeBuf(c, trim(merged, MAX_BUF));
+                writeSeen(c, pruneSeen(seen, now));
+                return merged.length() - buf.length();
+            } catch (Exception e) { return 0; }
+        }
+    }
+
+    private static JSONObject readSeen(Context c) {
+        try { return new JSONObject(new String(java.nio.file.Files.readAllBytes(seenFile(c).toPath()), StandardCharsets.UTF_8)); }
+        catch (Exception e) { return new JSONObject(); }
+    }
+
+    private static void writeSeen(Context c, JSONObject o) {
+        try { java.nio.file.Files.write(seenFile(c).toPath(), o.toString().getBytes(StandardCharsets.UTF_8)); } catch (Exception ignored) { }
     }
 
     static JSONArray trim(JSONArray a, int max) throws Exception {
@@ -333,6 +452,7 @@ final class Mailer {
     }
 
     private static String sendNowLocked(Context c) {
+        if (System.currentTimeMillis() - lastMerge > 60_000L) mergeHistory(c);   // 有 root：先從系統的通知紀錄補回漏掉的（「立即寄出」剛補過就不再讀一次）
         JSONArray all;
         synchronized (LOCK) { all = readBuf(c); }
         if (all.length() == 0) return null;
