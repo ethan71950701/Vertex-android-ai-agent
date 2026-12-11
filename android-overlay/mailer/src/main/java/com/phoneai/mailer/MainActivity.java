@@ -38,8 +38,8 @@ public class MainActivity extends Activity {
         title.setTextSize(22);
         box.addView(title);
         TextView info = new TextView(this);
-        info.setText(t("通知出現時先記下來，每隔一段時間（預設 30 分鐘，可在下面改）整理成一封信寄出，方便用 Claude Duet 等工具的 Gmail 連接器讀取。不經過 AI；銀行、支付、密碼管理類的 App 不記，驗證碼會遮掉。用 Google 登入只授權「寄信」，這個 App 讀不了你的信箱。Client ID 與 Secret 要先到 Google Cloud 建立（步驟見專案說明 docs/MAILER_OAUTH.md）。",
-                "Notifications are recorded as they arrive and emailed as one digest at a set interval (30 minutes by default; change it below), so tools like Claude Duet can read them through a Gmail connector. No AI involved; banking, payment and password apps are skipped and verification codes are masked. Google sign-in only grants permission to send mail; this app cannot read your mailbox. Create the Client ID and Secret in Google Cloud first (steps in docs/MAILER_OAUTH.md)."));
+        info.setText(t("通知出現時先記下來，每隔一段時間（預設 30 分鐘，可在下面改）整理成一封信寄出，方便用 Claude Duet 等工具的 Gmail 連接器讀取。有 root 時，寄信前還會讀系統的「通知紀錄」，補上這個 App 沒在跑、或已經被滑掉而漏記的通知（系統的通知紀錄要開著）。不經過 AI；銀行、支付、密碼管理類的 App 不記，驗證碼會遮掉。用 Google 登入只授權「寄信」，這個 App 讀不了你的信箱。Client ID 與 Secret 要先到 Google Cloud 建立（步驟見專案說明 docs/MAILER_OAUTH.md）。",
+                "Notifications are recorded as they arrive and emailed as one digest at a set interval (30 minutes by default; change it below), so tools like Claude Duet can read them through a Gmail connector. With root, it also reads the system's notification history before each send, to add notifications it missed while it wasn't running or that were already swiped away (the system's notification history must be on). No AI involved; banking, payment and password apps are skipped and verification codes are masked. Google sign-in only grants permission to send mail; this app cannot read your mailbox. Create the Client ID and Secret in Google Cloud first (steps in docs/MAILER_OAUTH.md)."));
         info.setPadding(0, p / 2, 0, p / 2);
         box.addView(info);
         countdown = new TextView(this);
@@ -129,6 +129,12 @@ public class MainActivity extends Activity {
         sb.append('\n').append(listenerEnabled() ? t("通知存取：已開啟", "Notification access: granted") : t("通知存取：還沒開啟（按第 1 步）", "Notification access: not granted (step 1)"));
         sb.append('\n').append(t("待寄通知：", "Pending notifications: ")).append(Mailer.pending(this));
         sb.append('\n').append("ok".equals(Mailer.rootState(this)) ? t("Root：已套用保活設定", "Root: keep-alive settings applied") : "no".equals(Mailer.rootState(this)) ? t("Root：沒有 root（建議到設定把電池改成「不受限制」）", "Root: not available (set battery to Unrestricted in system settings)") : t("Root：尚未檢查", "Root: not checked yet"));
+        String h = Mailer.historyState(this);
+        sb.append('\n').append("ok".equals(h) ? t("通知紀錄（root）：讀得到，寄信前會補上漏掉或已滑掉的通知", "Notification history (root): readable; missed or swiped-away notifications are added before each send")
+                : "off".equals(h) ? t("通知紀錄（root）：系統的「通知紀錄」沒開，請到 設定 → 通知 → 進階設定 打開", "Notification history (root): the system's notification history is off; turn it on in Settings → Notifications → Advanced settings")
+                : "fail".equals(h) ? t("通知紀錄（root）：讀不到，先只用通知存取記通知", "Notification history (root): can't be read; only notification access is used")
+                : "noroot".equals(h) ? t("通知紀錄：沒有 root，只用通知存取記通知", "Notification history: no root; only notification access is used")
+                : t("通知紀錄：尚未讀取（下次寄信時會試）", "Notification history: not read yet (tried at the next send)"));
         if (!Mailer.canExact(this)) sb.append('\n').append(t("精準鬧鐘未允許：寄信時間可能被系統延後", "Exact alarms not allowed: sending may be delayed by the system"));
         if (!Mailer.lastError(this).isEmpty()) sb.append('\n').append(t("上次寄信失敗：", "Last send failed: ")).append(Mailer.lastError(this));
         status.setText(sb);
@@ -194,6 +200,7 @@ public class MainActivity extends Activity {
         saveFields();
         final android.content.Context app = getApplicationContext();
         new Thread(() -> {
+            Mailer.mergeHistory(app);   // 有 root：先從系統的通知紀錄補回漏掉的，再算有沒有待寄
             int n = Mailer.pending(app);
             String err = n == 0 ? null : Mailer.sendNow(app);
             runOnUiThread(() -> { toast(n == 0 ? t("沒有待寄的通知", "Nothing pending") : err == null ? t("已寄出", "Sent") : err); refresh(); });
