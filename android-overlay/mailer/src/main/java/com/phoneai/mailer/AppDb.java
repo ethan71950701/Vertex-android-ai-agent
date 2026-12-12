@@ -49,6 +49,8 @@ final class AppDb {
     static final class Pick {
         Table msg, contacts, threads;
         String text, time, thread, sender, cId, cName, tId, tName;
+        /** IG 的 direct.db：訊息表有整則訊息的 JSON（message 欄），對話表有 thread_info JSON（群組名稱、成員名字）；user_id 欄是帳號本人，不是發話人。 */
+        String msgJson, tInfo;
     }
 
     /** 從所有資料表猜：訊息表要有內容欄和時間欄，名字有 message 的優先；聯絡人表要有 id 欄和名字欄；對話表要有對話欄和名字欄。 */
@@ -64,6 +66,10 @@ final class AppDb {
             if (score > best) { best = score; p.msg = t; p.text = tx; p.time = tm; p.thread = t.first(THREAD_COLS); p.sender = t.first(SENDER_COLS); }
         }
         if (p.msg == null) return p;
+        if (p.msg.cols.contains("message")) p.msgJson = "message";
+        for (Table t : tables) {
+            if (t != p.msg && p.thread != null && t.cols.contains(p.thread) && t.cols.contains("thread_info")) { p.threads = t; p.tId = p.thread; p.tInfo = "thread_info"; }
+        }
         for (Table t : tables) {
             if (t == p.msg) continue;
             String n = t.name.toLowerCase(Locale.ROOT);
@@ -77,6 +83,87 @@ final class AppDb {
             }
         }
         return p;
+    }
+
+    /** IG thread_info 裡的對話名稱和成員名字。 */
+    static final class ThreadInfo {
+        String title = "", viewer = "";
+        final Map<String, String> names = new HashMap<>();
+    }
+
+    private static String firstStr(JSONObject o, String... keys) {
+        if (o == null) return "";
+        for (String k : keys) {
+            Object v = o.opt(k);
+            if (v != null && v != JSONObject.NULL && !String.valueOf(v).isEmpty()) return String.valueOf(v);
+        }
+        return "";
+    }
+
+    /** 解析 thread_info（照 IG 的欄位名：thread_title、users[pk／full_name／username]、viewer_id；名稱不同時試幾個常見的）。 */
+    static ThreadInfo threadInfo(String json) {
+        ThreadInfo t = new ThreadInfo();
+        try {
+            JSONObject o = new JSONObject(json);
+            t.title = firstStr(o, "thread_title", "title", "thread_name", "name");
+            t.viewer = firstStr(o, "viewer_id", "viewerId");
+            for (String key : new String[]{"users", "participants", "left_users"}) {
+                org.json.JSONArray a = o.optJSONArray(key);
+                if (a == null) continue;
+                for (int i = 0; i < a.length(); i++) {
+                    JSONObject u = a.optJSONObject(i);
+                    if (u == null) continue;
+                    if (u.optJSONObject("user") != null) u = u.optJSONObject("user");
+                    String id = firstStr(u, "pk", "pk_id", "id", "user_id", "strong_id__");
+                    String nm = firstStr(u, "full_name", "username", "name");
+                    if (!id.isEmpty() && !nm.isEmpty()) t.names.put(id, nm);
+                }
+            }
+            JSONObject inviter = o.optJSONObject("inviter");
+            if (inviter != null) {
+                String id = firstStr(inviter, "pk", "id"), nm = firstStr(inviter, "full_name", "username");
+                if (!id.isEmpty() && !nm.isEmpty()) t.names.putIfAbsent(id, nm);
+            }
+        } catch (Exception ignored) { }
+        return t;
+    }
+
+    /** 從整則訊息的 JSON 找發話人 ID。 */
+    static String jsonSender(String json) {
+        try {
+            JSONObject o = new JSONObject(json);
+            String id = firstStr(o, "user_id", "sender_id", "senderId", "userId", "author_id");
+            if (id.isEmpty()) id = firstStr(o.optJSONObject("user"), "pk", "id");
+            if (id.isEmpty()) id = firstStr(o.optJSONObject("sender"), "pk", "id");
+            return id;
+        } catch (Exception e) { return ""; }
+    }
+
+    /** 只列 JSON 的欄位名（不含值），診斷信用來確認結構。 */
+    static String jsonShape(String json) {
+        try {
+            JSONObject o = new JSONObject(json);
+            StringBuilder sb = new StringBuilder();
+            java.util.Iterator<String> it = o.keys();
+            List<String> keys = new ArrayList<>();
+            while (it.hasNext()) keys.add(it.next());
+            java.util.Collections.sort(keys);
+            for (String k : keys) {
+                if (sb.length() > 0) sb.append(',');
+                sb.append(k);
+                Object v = o.opt(k);
+                JSONObject inner = v instanceof JSONObject ? (JSONObject) v : v instanceof org.json.JSONArray && ((org.json.JSONArray) v).optJSONObject(0) != null ? ((org.json.JSONArray) v).optJSONObject(0) : null;
+                if (inner != null) {
+                    List<String> ik = new ArrayList<>();
+                    java.util.Iterator<String> it2 = inner.keys();
+                    while (it2.hasNext() && ik.size() < 25) ik.add(it2.next());
+                    java.util.Collections.sort(ik);
+                    sb.append(v instanceof org.json.JSONArray ? "[{" : "{").append(String.join(",", ik)).append(v instanceof org.json.JSONArray ? "}]" : "}");
+                }
+            }
+            String r = sb.toString();
+            return r.length() > 1500 ? r.substring(0, 1500) + "…" : r;
+        } catch (Exception e) { return "（不是 JSON）"; }
     }
 
     /** 時間欄可能是秒、毫秒、微秒或奈秒：轉成毫秒。 */
@@ -146,6 +233,7 @@ final class AppDb {
     static final class Row {
         long time;
         String text = "", thread = "", sender = "";
+        boolean me;
     }
 
     /** 讀 since（毫秒）之後的訊息，最多 limit 則，照時間排；發話人和對話換成名字（查得到的話）。 */
@@ -161,12 +249,24 @@ final class AppDb {
                 while (cc.moveToNext()) if (cc.getString(1) != null) names.put(cc.getString(0), cc.getString(1));
             } catch (Exception ignored) { }
         }
-        if (p.threads != null && p.tName != null) {
+        Map<String, String> viewers = new HashMap<>();
+        if (p.threads != null && p.tInfo != null) {
+            try (Cursor tc = db.rawQuery("SELECT " + q(p.tId) + "," + q(p.tInfo) + " FROM " + q(p.threads.name) + " LIMIT 5000", null)) {
+                while (tc.moveToNext()) {
+                    if (tc.getString(1) == null) continue;
+                    ThreadInfo ti = threadInfo(tc.getString(1));
+                    if (!ti.title.isEmpty()) threads.put(tc.getString(0), ti.title);
+                    if (!ti.viewer.isEmpty()) viewers.put(tc.getString(0), ti.viewer);
+                    for (Map.Entry<String, String> e : ti.names.entrySet()) names.putIfAbsent(e.getKey(), e.getValue());
+                }
+            } catch (Exception ignored) { }
+        } else if (p.threads != null && p.tName != null) {
             try (Cursor tc = db.rawQuery("SELECT " + q(p.tId) + "," + q(p.tName) + " FROM " + q(p.threads.name) + " LIMIT 20000", null)) {
                 while (tc.moveToNext()) if (tc.getString(1) != null) threads.put(tc.getString(0), tc.getString(1));
             } catch (Exception ignored) { }
         }
         String sql = "SELECT " + q(p.text) + "," + q(p.time) + "," + (p.thread == null ? "''" : q(p.thread)) + "," + (p.sender == null ? "''" : q(p.sender))
+                + "," + (p.msgJson == null ? "''" : q(p.msgJson))
                 + " FROM " + q(p.msg.name) + " WHERE " + q(p.time) + " >= ? AND " + q(p.text) + " IS NOT NULL AND " + q(p.text) + " != '' ORDER BY " + q(p.time) + " LIMIT " + limit;
         try (Cursor r = db.rawQuery(sql, new String[]{String.valueOf(fromMs(since, sample))})) {
             while (r.moveToNext()) {
@@ -175,6 +275,15 @@ final class AppDb {
                 row.time = toMs(r.getLong(1));
                 String th = r.getString(2), se = r.getString(3);
                 row.thread = th == null ? "" : threads.getOrDefault(th, "");
+                if (p.msgJson != null) {   // IG：user_id 欄是帳號本人；真正的發話人在訊息 JSON 裡
+                    String owner = se, js = r.getString(4);
+                    String from = js == null ? "" : jsonSender(js);
+                    String viewer = th == null ? null : viewers.get(th);
+                    if (!from.isEmpty()) {
+                        if (from.equals(viewer) || (viewer == null && from.equals(owner))) { row.sender = "我"; row.me = true; out.add(row); continue; }
+                        se = from;
+                    } else se = null;
+                }
                 String nm = se == null ? null : names.get(se);
                 row.sender = nm != null ? nm : (se == null || se.isEmpty() ? "" : "ID…" + se.substring(Math.max(0, se.length() - 4)));
                 out.add(row);
@@ -193,6 +302,8 @@ final class AppDb {
                 JSONObject o = Mailer.item(app, pkg, r.time, title, body);
                 if (o == null) continue;
                 o.put("k", "d|" + pkg + "|" + r.time + "|" + Integer.toHexString(r.text.hashCode())).put("ct", Mailer.contentKey(pkg, r.text)).put("src", "db");
+                if (!r.thread.isEmpty()) o.put("conv", r.thread);   // 跟通知那邊的同一個群組排在一起
+                if (r.me) o.put("me", true);
                 if (Chat.isPhotoText(r.text)) o.put("photo", true);
                 out.add(o);
             } catch (Exception ignored) { }

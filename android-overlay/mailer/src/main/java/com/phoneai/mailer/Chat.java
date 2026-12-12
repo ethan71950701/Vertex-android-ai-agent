@@ -33,12 +33,20 @@ final class Chat {
 
     /** IG 這類訊息太多時通知只寫「N 則訊息」「傳送了一則訊息」、沒有內容：看到這種就要改從 App 的本機資料補。 */
     private static final Pattern COUNT_ONLY = Pattern.compile(
-            "^\\s*(還有|还有)?\\s*\\d+\\s*(則|条|條|个|個)?\\s*(新)?(訊息|讯息|消息)\\s*$"
-                    + "|^\\s*\\+?\\d+\\s+(more|new)?\\s*messages?\\s*$"
+            "^\\s*(還有|还有)?\\s*\\d+\\+?\\s*(則|条|條|个|個)?\\s*(新)?(訊息|讯息|消息)\\s*$"
+                    + "|^\\s*\\+?\\d+\\+?\\s+(more|new)?\\s*messages?\\s*$"
                     + "|傳送了(一|\\d+)則訊息|传送了(一|\\d+)条(消息|讯息)|发送了(一|\\d+)条消息|sent (you )?(a|\\d+) (new )?messages?",
             Pattern.CASE_INSENSITIVE);
 
     static boolean isCountOnly(String t) { return t != null && COUNT_ONLY.matcher(t).find(); }
+
+    /** 一項的內容（可能是「某某：10+ 則新訊息」）去掉發話人後是不是只寫則數。 */
+    static boolean bodyCountOnly(String body) {
+        if (body == null) return false;
+        if (isCountOnly(body)) return true;
+        int i = Math.max(body.lastIndexOf('：'), body.lastIndexOf(": "));
+        return i >= 0 && isCountOnly(body.substring(i + 1));
+    }
 
     static String msgKey(String pkg, Msg m) {
         return "m|" + pkg + "|" + m.time + "|" + Integer.toHexString(((m.sender == null ? "" : m.sender) + "\n" + m.text).hashCode());

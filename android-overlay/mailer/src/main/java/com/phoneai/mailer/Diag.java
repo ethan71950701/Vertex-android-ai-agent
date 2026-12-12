@@ -256,6 +256,18 @@ final class Diag {
                             .append("；聯絡人表 ").append(p.contacts == null ? "無" : p.contacts.name)
                             .append("；對話表 ").append(p.threads == null ? "無" : p.threads.name)
                             .append("）最近 24 小時 ").append(rows.size()).append(" 則有文字\n");
+                    // IG：只列 JSON 的欄位名（不含內容），用來確認發話人和群組名稱放在哪
+                    String[][] js = {{p.msg.name, p.msgJson}, {p.threads == null ? null : p.threads.name, p.tInfo}};
+                    for (String[] j : js) {
+                        if (j[0] == null || j[1] == null) continue;
+                        try (android.database.Cursor cu = db.rawQuery("SELECT " + AppDb.q(j[1]) + " FROM " + AppDb.q(j[0]) + " WHERE " + AppDb.q(j[1]) + " IS NOT NULL ORDER BY rowid DESC LIMIT 1", null)) {
+                            if (cu.moveToFirst()) sb.append("    ").append(j[0]).append(".").append(j[1]).append(" 欄位名：").append(AppDb.jsonShape(cu.getString(0))).append('\n');
+                        } catch (Exception ignored) { }
+                    }
+                    long me = rows.stream().filter(x -> x.me).count();
+                    long named = rows.stream().filter(x -> !x.me && !x.sender.isEmpty() && !x.sender.startsWith("ID…")).count();
+                    long titled = rows.stream().filter(x -> !x.thread.isEmpty()).count();
+                    sb.append("    其中：我說的 ").append(me).append("、對得到名字 ").append(named).append("、有群組／對話名稱 ").append(titled).append('\n');
                 }
             } catch (Exception e) {
                 sb.append("  ").append(n).append("：打不開（").append(e.getClass().getSimpleName()).append("：").append(cut(String.valueOf(e.getMessage()))).append("），可能加密\n");

@@ -79,5 +79,9 @@ public class ChatTest {
         assertTrue(Chat.isCountOnly("謝小明傳送了一則訊息"));
         assertTrue(Chat.isCountOnly("4 new messages"));
         assertFalse(Chat.isCountOnly("我有 5 則訊息沒回"));
+        assertTrue(Chat.isCountOnly("10+ 則新訊息"));
+        assertTrue(Chat.isCountOnly("10+ new messages"));
+        assertTrue(Chat.bodyCountOnly("Ethan Chen 和其他人：10+ 則新訊息"));
+        assertFalse(Chat.bodyCountOnly("Ethan Chen：明天 10 點"));
     }
 }

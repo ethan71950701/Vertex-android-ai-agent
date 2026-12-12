@@ -104,4 +104,45 @@ public class MediaDbTest {
         assertEquals("ok it", out);
         assertEquals("1234567890.jpg", Diag.fileName("files/chats/abc/messages/1234567890.jpg"));
     }
+
+    @Test public void prefersLineOriginals() {
+        String d = "/data/media/0/Android/data/jp.naver.line.android/files/chats/c1/messages/";
+        java.util.List<Media.Hit> hits = new java.util.ArrayList<>();
+        hits.add(new Media.Hit(1, 82_000, d + "11446.thumb"));
+        hits.add(new Media.Hit(1, 843_000, d + "11446"));
+        hits.add(new Media.Hit(1, 3_445_000, d + "11446.original"));
+        hits.add(new Media.Hit(1, 500_000, d + "11447"));
+        java.util.List<Media.Hit> out = Media.preferOriginals(hits);
+        assertEquals(2, out.size());
+        assertEquals(d + "11446.original", out.get(0).path);
+        assertEquals(d + "11447", out.get(1).path);
+        assertEquals(0, Media.photoDirsFor(Media.IG).length);
+        assertTrue(Media.photoDirsFor(Media.LINE)[0].endsWith("/files/chats"));
+    }
+
+    @Test public void readsInstagramThreadInfoAndSender() {
+        String info = "{\"thread_title\":\"205 群\",\"viewer_id\":\"111\",\"users\":[{\"pk\":\"222\",\"full_name\":\"Ethan Chen\",\"username\":\"ethan\"},{\"pk\":333,\"username\":\"amy\"}]}";
+        AppDb.ThreadInfo t = AppDb.threadInfo(info);
+        assertEquals("205 群", t.title);
+        assertEquals("111", t.viewer);
+        assertEquals("Ethan Chen", t.names.get("222"));
+        assertEquals("amy", t.names.get("333"));
+        assertEquals("222", AppDb.jsonSender("{\"user_id\":222,\"text\":\"hi\"}"));
+        assertEquals("444", AppDb.jsonSender("{\"user\":{\"pk\":\"444\"}}"));
+        assertEquals("", AppDb.jsonSender("not json"));
+        String shape = AppDb.jsonShape(info);
+        assertTrue(shape, shape.contains("thread_title") && shape.contains("users[{full_name,pk,username}]"));
+        assertFalse(shape, shape.contains("Ethan"));
+    }
+
+    @Test public void dropsCountOnlyOnceDbHasText() throws Exception {
+        org.json.JSONArray buf = new org.json.JSONArray();
+        buf.put(new org.json.JSONObject().put("pkg", Media.IG).put("text", "Ethan Chen 和其他人：10+ 則新訊息"));
+        buf.put(new org.json.JSONObject().put("pkg", Media.IG).put("text", "Ethan Chen：明天見"));
+        buf.put(new org.json.JSONObject().put("pkg", Media.IG).put("src", "db").put("text", "5 則訊息"));
+        buf.put(new org.json.JSONObject().put("pkg", Media.LINE).put("text", "3 則訊息"));
+        org.json.JSONArray out = Mailer.dropCountOnly(buf, Media.IG);
+        assertEquals(3, out.length());
+        assertEquals("Ethan Chen：明天見", out.getJSONObject(0).getString("text"));
+    }
 }

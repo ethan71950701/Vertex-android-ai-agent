@@ -40,6 +40,28 @@ final class Media {
 
     static boolean rootMediaApp(String pkg) { return LINE.equals(pkg) || IG.equals(pkg); }
 
+    /**
+     * 找原圖的資料夾。LINE 收到的圖放在共用空間 files/chats/&lt;對話&gt;/messages/ 下，同一張有 .thumb、無副檔名、.original 三份。
+     * IG 的圖片快取（images.stash）混著動態和限時動態，靠時間猜會配錯，所以不猜。
+     */
+    static String[] photoDirsFor(String pkg) {
+        if (LINE.equals(pkg)) return new String[]{"/data/media/0/Android/data/" + pkg + "/files/chats"};
+        return new String[0];
+    }
+
+    /** 同一張圖有好幾份時只留最大那份：丟掉 .thumb，有 .original 就丟掉同名的其他份。 */
+    static List<Hit> preferOriginals(List<Hit> hits) {
+        java.util.Set<String> hasOrig = new java.util.HashSet<>();
+        for (Hit h : hits) if (h.path.endsWith(".original")) hasOrig.add(h.path.substring(0, h.path.length() - ".original".length()));
+        List<Hit> out = new ArrayList<>();
+        for (Hit h : hits) {
+            if (h.path.endsWith(".thumb")) continue;
+            if (!h.path.endsWith(".original") && hasOrig.contains(h.path)) continue;
+            out.add(h);
+        }
+        return out;
+    }
+
     static File dir(Context c) {
         File d = new File(c.getFilesDir(), "img");
         if (!d.isDirectory()) d.mkdirs();

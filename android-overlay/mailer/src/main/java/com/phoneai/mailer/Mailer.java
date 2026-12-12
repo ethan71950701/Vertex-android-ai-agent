@@ -640,12 +640,24 @@ final class Mailer {
             try {
                 JSONArray buf = readBuf(c);
                 JSONObject seen = readSeen(c);
-                JSONArray merged = addHistory(buf, seen, items);
+                JSONArray merged = dropCountOnly(addHistory(buf, seen, items), pkg);   // 資料庫讀得到文字了，「10+ 則新訊息」這種就不用了
                 writeBuf(c, trim(merged, MAX_BUF));
                 writeSeen(c, pruneSeen(seen, now));
                 return merged.length() - buf.length();
             } catch (Exception e) { return 0; }
         }
+    }
+
+    /** 拿掉某個 App 只寫「N 則訊息」、沒有內容的項目（資料庫已補上真正的文字時用）。 */
+    static JSONArray dropCountOnly(JSONArray buf, String pkg) {
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < buf.length(); i++) {
+            JSONObject o = buf.optJSONObject(i);
+            if (o == null) continue;
+            if (pkg.equals(o.optString("pkg")) && !"db".equals(o.optString("src")) && !o.has("img") && Chat.bodyCountOnly(o.optString("text"))) continue;
+            out.put(o);
+        }
+        return out;
     }
 
     private static int mergeSystemHistory(Context c) {
@@ -865,9 +877,11 @@ final class Mailer {
             list.sort((a, b) -> Long.compare(a.optLong("t"), b.optLong("t")));
             long oldest = list.get(0).optLong("t");
             int minutes = (int) Math.max(15, Math.min(2880, (now - oldest) / 60_000L + 15));
-            java.util.List<Media.Hit> hits = Media.recentImages(Media.dirsFor(e.getKey()), minutes);
+            String[] dirs = Media.photoDirsFor(e.getKey());
+            if (dirs.length == 0) continue;
+            java.util.List<Media.Hit> hits = Media.preferOriginals(Media.recentImages(dirs, minutes));
             java.util.Set<String> used = new java.util.HashSet<>();
-            String src = (Media.LINE.equals(e.getKey()) ? "LINE" : "IG") + " 資料夾裡時間對得上的圖片（推測，可能不是同一張）";
+            String src = "LINE 資料夾裡時間對得上的原圖（推測，可能不是同一張）";
             for (JSONObject o : list) {
                 tried.add(o.optString("k"));
                 int tries = 0;
