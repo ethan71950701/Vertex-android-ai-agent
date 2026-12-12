@@ -7,5 +7,11 @@ import android.service.notification.StatusBarNotification;
 public class MailerListener extends NotificationListenerService {
     @Override public void onListenerConnected() { Mailer.ensureTick(this); }   // 服務（重新）連上：順便確認鬧鐘還在
 
-    @Override public void onNotificationPosted(StatusBarNotification sbn) { Mailer.capture(this, sbn); }
+    /** 記通知改在背景的單一執行緒做：讀聊天圖片可能要用 root（最多等 20 秒），不能卡住系統叫我們的主執行緒；單一執行緒保持先後順序。 */
+    private static final java.util.concurrent.ExecutorService WORK = java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "mailer-capture"));
+
+    @Override public void onNotificationPosted(StatusBarNotification sbn) {
+        final android.content.Context app = getApplicationContext();
+        WORK.execute(() -> Mailer.capture(app, sbn));
+    }
 }
