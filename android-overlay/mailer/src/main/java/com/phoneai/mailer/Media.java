@@ -26,7 +26,9 @@ final class Media {
 
     static final int MAX_SIDE = 1280, JPEG_Q = 78;
     /** 私有資料夾裡最多留多少圖片（超過先刪最舊的），以及一封信最多附多少。 */
-    static final long DIR_CAP = 40L * 1024 * 1024, MAIL_CAP = 8L * 1024 * 1024;
+    static final long DIR_CAP = 40L * 1024 * 1024, MAIL_CAP = 17L * 1024 * 1024;   // Gmail 一封 25 MB，base64 會多三分之一
+    /** 文件附件上限：比這大的只寫檔名和大小。 */
+    static final long FILE_CAP = 10L * 1024 * 1024;
     static final int MAIL_MAX_IMGS = 20;
     /** 從別的 App 讀一個檔案最多讀多大（原圖再大也只是縮圖用）。 */
     static final int MAX_READ = 25 * 1024 * 1024;
@@ -174,7 +176,7 @@ final class Media {
     }
 
     static byte[] read(Context c, String name) {
-        if (name == null || !name.matches("[0-9a-f]{16}\\.jpg")) return null;
+        if (name == null || !name.matches("[0-9a-f]{16}\\.(jpg|pdf|docx|xlsx|pptx|doc|zip)")) return null;
         try { return java.nio.file.Files.readAllBytes(new File(dir(c), name).toPath()); } catch (Throwable t) { return null; }
     }
 
@@ -239,6 +241,7 @@ final class Media {
     static final class Hit {
         final long mtime, size;
         final String path;
+        String kind = "";
         Hit(long mtime, long size, String path) { this.mtime = mtime; this.size = size; this.path = path; }
     }
 
@@ -313,6 +316,116 @@ final class Media {
         }
         r.sort((a, b) -> Long.compare(Math.abs(a.mtime - msgTime), Math.abs(b.mtime - msgTime)));
         return r;
+    }
+
+    // ---- 語音、文件 ----
+
+    /** 檔頭是哪種語音或文件：PDF、ZIP（Word／Excel／PowerPoint 新格式）、DOC（舊 Office）、M4A、AAC、OGG、AMR；都不是回傳空字串。 */
+    static String fileKindOfHex(String hex) {
+        if (hex == null) return "";
+        if (hex.startsWith("25504446")) return "PDF";
+        if (hex.startsWith("504b0304")) return "ZIP";
+        if (hex.startsWith("d0cf11e0")) return "DOC";
+        if (hex.startsWith("4f676753")) return "OGG";
+        if (hex.startsWith("2321414d52")) return "AMR";
+        if (hex.startsWith("fff1") || hex.startsWith("fff9")) return "AAC";
+        if (hex.length() >= 24 && hex.substring(8, 16).equals("66747970")) {
+            String brand = hex.substring(16, 24);
+            if (brand.equals("4d344120") || brand.equals("4d344220")) return "M4A";   // 'M4A ' 'M4B '
+            if (brand.startsWith("6865") || brand.startsWith("6d696631") || brand.startsWith("61766966")) return "";   // heic／mif1／avif 是圖片
+            return "M4A";
+        }
+        return "";
+    }
+
+    static boolean isAudioKind(String k) { return k.equals("M4A") || k.equals("AAC") || k.equals("OGG") || k.equals("AMR"); }
+    static boolean isDocKind(String k) { return k.equals("PDF") || k.equals("ZIP") || k.equals("DOC"); }
+
+    static List<Hit> parseFileHits(String out) {
+        List<Hit> r = new ArrayList<>();
+        if (out == null) return r;
+        for (String line : out.split("\n")) {
+            String[] p = line.trim().split(" ", 4);
+            if (p.length < 4) continue;
+            String k = fileKindOfHex(p[2]);
+            if (k.isEmpty() || p[3].endsWith(".thumb")) continue;
+            try { Hit h = new Hit(Long.parseLong(p[0]) * 1000L, Long.parseLong(p[1]), p[3]); h.kind = k; r.add(h); } catch (Exception ignored) { }
+        }
+        return r;
+    }
+
+    /** root 找最近 minutes 分鐘內改過、檔頭是語音或文件的檔案。 */
+    static List<Hit> recentFiles(String[] dirs, int minutes) {
+        StringBuilder sb = new StringBuilder();
+        for (String d : dirs) {
+            if (!safeArg(d)) continue;
+            sb.append("[ -d '").append(d).append("' ] && find '").append(d).append("' -type f -size +1k -mmin -").append(minutes)
+                    .append(" 2>/dev/null | head -n 2000 | while IFS= read -r f; do echo \"$(stat -c '%Y %s' \"$f\") $(head -c 12 \"$f\" | od -An -tx1 | tr -d ' \\n') $f\"; done; ");
+        }
+        sb.append("true");
+        byte[] out = su(sb.toString(), 45, 4 * 1024 * 1024);
+        return parseFileHits(out == null ? null : new String(out, java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /** ZIP 檔是 Word、Excel 還是 PowerPoint：看裡面的檔名。回傳副檔名。 */
+    static String docExt(String kind, byte[] data) {
+        if (kind.equals("PDF")) return "pdf";
+        if (kind.equals("DOC")) return "doc";
+        String s = data == null ? "" : new String(data, 0, Math.min(data.length, 64 * 1024), java.nio.charset.StandardCharsets.ISO_8859_1);
+        if (s.contains("word/")) return "docx";
+        if (s.contains("xl/")) return "xlsx";
+        if (s.contains("ppt/")) return "pptx";
+        return "zip";
+    }
+
+    static String mimeOf(String ext) {
+        switch (ext) {
+            case "pdf": return "application/pdf";
+            case "doc": return "application/msword";
+            case "docx": return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+            case "xlsx": return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+            case "pptx": return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+            case "zip": return "application/zip";
+            default: return "image/jpeg";
+        }
+    }
+
+    static String sizeText(long bytes) {
+        if (bytes >= 1024 * 1024) return String.format(java.util.Locale.US, "%.1f MB", bytes / 1048576.0);
+        return Math.max(1, bytes / 1024) + " KB";
+    }
+
+    /** 文件存到 files/img/（跟圖片同一個資料夾、同樣寄出後就刪）。 */
+    static String saveFile(Context c, byte[] data, String ext) {
+        if (data == null || data.length == 0 || !ext.matches("pdf|docx|xlsx|pptx|doc|zip")) return null;
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
+            StringBuilder sb = new StringBuilder();
+            for (byte x : md.digest(data)) sb.append(String.format("%02x", x));
+            String name = sb.substring(0, 16) + "." + ext;
+            File f = new File(dir(c), name);
+            if (!f.exists()) java.nio.file.Files.write(f.toPath(), data);
+            enforceCap(c);
+            return f.exists() ? name : null;
+        } catch (Throwable t) { return null; }
+    }
+
+    /** 語音檔幾秒：寫到自己的暫存檔再量，量完刪掉。量不到回傳 -1。 */
+    static int audioSeconds(Context c, byte[] data) {
+        if (data == null) return -1;
+        File f = new File(c.getCacheDir(), "voice.tmp");
+        android.media.MediaMetadataRetriever mr = new android.media.MediaMetadataRetriever();
+        try {
+            java.nio.file.Files.write(f.toPath(), data);
+            mr.setDataSource(f.getAbsolutePath());
+            String d = mr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION);
+            return d == null ? -1 : (int) Math.round(Long.parseLong(d) / 1000.0);
+        } catch (Throwable t) {
+            return -1;
+        } finally {
+            try { mr.release(); } catch (Throwable ignored) { }
+            f.delete();
+        }
     }
 
     /** 用 root 讀一個檔案（cat）；太大或失敗回傳 null。 */

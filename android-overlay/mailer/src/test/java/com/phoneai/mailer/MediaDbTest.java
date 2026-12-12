@@ -145,4 +145,29 @@ public class MediaDbTest {
         assertEquals(3, out.length());
         assertEquals("Ethan Chen：明天見", out.getJSONObject(0).getString("text"));
     }
+
+    @Test public void recognisesVoiceAndDocumentFiles() {
+        assertEquals("PDF", Media.fileKindOfHex("255044462d312e370a25"));
+        assertEquals("ZIP", Media.fileKindOfHex("504b030414000600080000"));
+        assertEquals("M4A", Media.fileKindOfHex("000000206674797069736f6d"));   // ftyp isom
+        assertEquals("M4A", Media.fileKindOfHex("00000020667479704d344120"));   // ftyp 'M4A '
+        assertEquals("", Media.fileKindOfHex("000000186674797068656963"));     // ftyp heic 是圖片
+        assertEquals("", Media.fileKindOfHex("ffd8ffe000104a4649460001"));
+        assertEquals("AAC", Media.fileKindOfHex("fff15080"));
+        String out = "1765450000 300000 255044462d312e370a25 /x/chats/c/messages/123\n"
+                + "1765450000 9000 ffd8ffe000104a4649460001 /x/chats/c/messages/124\n"
+                + "1765450000 20000 000000206674797069736f6d /x/chats/c/messages/125\n";
+        java.util.List<Media.Hit> h = Media.parseFileHits(out);
+        assertEquals(2, h.size());
+        assertEquals("PDF", h.get(0).kind);
+        assertTrue(Media.isAudioKind(h.get(1).kind));
+        assertEquals("docx", Media.docExt("ZIP", "PK..[Content_Types].xml..word/document.xml".getBytes()));
+        assertEquals("xlsx", Media.docExt("ZIP", "PK..xl/workbook.xml".getBytes()));
+        assertEquals("pdf", Media.docExt("PDF", null));
+        assertEquals("application/pdf", Media.mimeOf("pdf"));
+        assertEquals("1.2 MB", Media.sizeText(1_258_291));
+        String d = Diag.summarizeDirs("D:/x/chats:1\n1765450000 300000 255044462d312e370a25 /x/chats/c/messages/123\n"
+                + "1765450000 20000 000000206674797069736f6d /x/chats/c/messages/125\n");
+        assertTrue(d, d.contains("語音／文件 2 個") && d.contains("PDF") && d.contains("M4A") && d.contains("HEIC 0"));
+    }
 }

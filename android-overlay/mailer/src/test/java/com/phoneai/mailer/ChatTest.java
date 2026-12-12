@@ -84,4 +84,16 @@ public class ChatTest {
         assertTrue(Chat.bodyCountOnly("Ethan Chen 和其他人：10+ 則新訊息"));
         assertFalse(Chat.bodyCountOnly("Ethan Chen：明天 10 點"));
     }
+
+    @Test public void detectsVoiceAndFiles() throws Exception {
+        assertTrue(Chat.isVoiceText("傳送了語音訊息"));
+        assertTrue(Chat.isVoiceText("Sent a voice message"));
+        assertTrue(Chat.isFileText("傳送了檔案"));
+        assertTrue(Chat.isFileText("期末報告.pdf"));
+        assertFalse(Chat.isFileText("傳送了語音訊息"));
+        assertFalse(Chat.isFileText("明天要交報告"));
+        org.json.JSONObject o = new org.json.JSONObject();
+        Chat.markMedia(o, "傳送了檔案");
+        assertTrue(o.optBoolean("file"));
+    }
 }

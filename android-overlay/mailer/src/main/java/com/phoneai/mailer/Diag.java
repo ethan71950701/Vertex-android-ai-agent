@@ -149,7 +149,7 @@ final class Diag {
         StringBuilder cmd = new StringBuilder();
         for (String d : Media.dirsFor(pkg)) {
             cmd.append("echo \"D:").append(d).append(":$([ -d '").append(d).append("' ] && echo 1 || echo 0)\"; ")
-                    .append("[ -d '").append(d).append("' ] && find '").append(d).append("' -type f -size +8k -mmin -1440 2>/dev/null | head -n 400 | while IFS= read -r f; do ")
+                    .append("[ -d '").append(d).append("' ] && find '").append(d).append("' -type f -size +1k -mmin -1440 2>/dev/null | head -n 600 | while IFS= read -r f; do ")
                     .append("echo \"$(stat -c '%Y %s' \"$f\") $(head -c 12 \"$f\" | od -An -tx1 | tr -d ' \\n') $f\"; done; ");
         }
         cmd.append("true");
@@ -169,7 +169,8 @@ final class Diag {
         StringBuilder sb = new StringBuilder();
         String cur = null;
         int jpg = 0, png = 0, webp = 0, gif = 0, heic = 0, other = 0;
-        List<String> samples = new java.util.ArrayList<>(), others = new java.util.ArrayList<>();
+        List<String> samples = new java.util.ArrayList<>(), others = new java.util.ArrayList<>(), files = new java.util.ArrayList<>();
+        int nfiles = 0;
         java.util.Map<String, Integer> sub = new java.util.TreeMap<>();
         for (String line : (out + "\nD:end:0").split("\n")) {
             line = line.trim();
@@ -180,6 +181,8 @@ final class Diag {
                     if (!sub.isEmpty()) sb.append("  子資料夾（檔案數）：").append(sub).append('\n');
                     for (String s : samples) sb.append("    圖片 ").append(s).append('\n');
                     for (String s : others) sb.append("    其他 ").append(s).append('\n');
+                    if (nfiles > 0) sb.append("  語音／文件 ").append(nfiles).append(" 個\n");
+                    for (String s : files) sb.append("    語音／文件 ").append(s).append('\n');
                 }
                 String rest = line.substring(2);
                 int c = rest.lastIndexOf(':');
@@ -187,7 +190,8 @@ final class Diag {
                 if (cur.equals("end")) break;
                 sb.append(" ").append(cur).append(rest.endsWith(":1") ? "（存在）\n" : "（不存在或讀不到）\n");
                 jpg = png = webp = gif = heic = other = 0;
-                samples.clear(); others.clear(); sub.clear();
+                samples.clear(); others.clear(); files.clear(); sub.clear();
+                nfiles = 0;
                 continue;
             }
             String[] p = line.split(" ", 4);
@@ -202,6 +206,13 @@ final class Diag {
             String kind = hex.startsWith("ffd8ff") ? "JPEG" : hex.startsWith("89504e47") ? "PNG" : hex.startsWith("52494646") && hex.length() >= 24 && hex.substring(16, 24).equals("57454250") ? "WebP"
                     : hex.startsWith("474946") ? "GIF" : hex.length() >= 16 && hex.substring(8, 16).equals("66747970") ? "HEIC" : "";
             String desc = new java.text.SimpleDateFormat("MM/dd HH:mm", Locale.TAIWAN).format(new java.util.Date(parseLong(p[0]) * 1000L)) + " " + (parseLong(p[1]) / 1024) + "KB " + folder + "/" + fileName(top);
+            String fk = Media.fileKindOfHex(hex);
+            if (!fk.isEmpty()) {   // 語音、文件（M4A 的檔頭也有 ftyp，要先挑出來，不然會被當成 HEIC）
+                nfiles++;
+                if (files.size() < 10) files.add(fk + " " + desc);
+                continue;
+            }
+            if (parseLong(p[1]) < 8 * 1024) continue;   // 小於 8 KB 的不算圖片
             switch (kind) {
                 case "JPEG": jpg++; break;
                 case "PNG": png++; break;

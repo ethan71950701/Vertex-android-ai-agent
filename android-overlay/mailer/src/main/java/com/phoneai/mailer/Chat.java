@@ -31,6 +31,23 @@ final class Chat {
 
     static boolean isPhotoText(String t) { return t != null && PHOTO_TEXT.matcher(t).find(); }
 
+    /** 語音訊息（要去找檔案量秒數的）。 */
+    private static final Pattern VOICE_TEXT = Pattern.compile(
+            "語音|语音|錄音訊息|录音|voice (message|memo|note)|audio message|^\\s*\\[?(Voice|Audio)\\]?\\s*$", Pattern.CASE_INSENSITIVE);
+    /** 傳了檔案／文件（要去找檔案附上的）。 */
+    private static final Pattern FILE_TEXT = Pattern.compile(
+            "(傳送|传送|發送|发送|傳)了(一個|一个|\\d+個|\\d+个)?(檔案|文件|档案)|^\\s*\\[?(檔案|文件|File)\\]?|sent (a |an |\\d+ )?files?"
+                    + "|\\.(pdf|docx?|xlsx?|pptx?)\\b", Pattern.CASE_INSENSITIVE);
+
+    static boolean isVoiceText(String t) { return t != null && VOICE_TEXT.matcher(t).find(); }
+    static boolean isFileText(String t) { return t != null && !isVoiceText(t) && FILE_TEXT.matcher(t).find(); }
+
+    /** 照片、語音、檔案的標記（給之後去 LINE 資料夾找檔案用）。 */
+    static void markMedia(JSONObject o, String text) throws org.json.JSONException {
+        if (isVoiceText(text)) o.put("voice", true);
+        else if (isFileText(text)) o.put("file", true);
+    }
+
     /** IG 這類訊息太多時通知只寫「N 則訊息」「傳送了一則訊息」、沒有內容：看到這種就要改從 App 的本機資料補。 */
     private static final Pattern COUNT_ONLY = Pattern.compile(
             "^\\s*(還有|还有)?\\s*\\d+\\+?\\s*(則|条|條|个|個)?\\s*(新)?(訊息|讯息|消息)\\s*$"
@@ -84,6 +101,7 @@ final class Chat {
                 if (m.sender == null) o.put("me", true);   // 自己說的（在通知上直接回覆、或 App 把你的回覆也放進對話）
                 if (img && m.uri != null) o.put("uri", m.uri).put("mime", m.mime);
                 if (img || isPhotoText(text)) o.put("photo", true);
+                else markMedia(o, text);
                 out.add(o);
             }
         }
@@ -96,6 +114,7 @@ final class Chat {
                 if (o == null) continue;
                 o.put("k", k).put("conv", c);
                 if (isPhotoText(line)) o.put("photo", true);
+                else markMedia(o, line);
                 out.add(o);
             }
         }

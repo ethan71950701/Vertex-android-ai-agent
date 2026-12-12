@@ -152,4 +152,17 @@ public class MailerTest {
         assertTrue(Mailer.removalLabel(8).startsWith("App 自己收掉"));
         assertNull(Mailer.removalLabel(19));   // 逾時之類不寫
     }
+
+    @Test public void bodyShowsFileAttachmentAndVoiceNote() throws Exception {
+        long t = 1765530000000L;
+        JSONObject f = new JSONObject().put("app", "LINE").put("t", t).put("title", "老師").put("conv", "老師").put("text", "傳送了檔案");
+        Mailer.addImg(f, "0123456789abcdef.pdf", "LINE 收到的文件（PDF，1.2 MB）", "application/pdf");
+        JSONObject v = new JSONObject().put("app", "LINE").put("t", t + 60_000).put("title", "老師").put("conv", "老師").put("text", "傳送了語音訊息").put("note", "語音 12 秒");
+        java.util.Map<String, String> att = new java.util.HashMap<>();
+        att.put("0123456789abcdef.pdf", "file01.pdf");
+        String b = Mailer.body(new JSONArray().put(f).put(v), att, null);
+        assertTrue(b, b.contains("[附件 file01.pdf：LINE 收到的文件（PDF，1.2 MB）]"));
+        assertTrue(b, b.contains("[語音 12 秒]"));
+        assertEquals("application/pdf", f.getJSONArray("img").getJSONObject(0).getString("m"));
+    }
 }

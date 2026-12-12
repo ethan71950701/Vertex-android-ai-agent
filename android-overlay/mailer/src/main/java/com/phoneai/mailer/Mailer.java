@@ -520,19 +520,24 @@ final class Mailer {
         return out;
     }
 
-    static void addImg(JSONObject o, String name, String src) {
+    static void addImg(JSONObject o, String name, String src) { addImg(o, name, src, null); }
+
+    /** 附件清單（沿用 img 這個欄位名）：f 檔名、src 來源說明、m 文件的 MIME（圖片沒有）。 */
+    static void addImg(JSONObject o, String name, String src, String mime) {
         try {
             JSONArray a = o.optJSONArray("img");
             if (a == null) { a = new JSONArray(); o.put("img", a); }
             for (int i = 0; i < a.length(); i++) if (name.equals(a.getJSONObject(i).optString("f"))) return;
-            a.put(new JSONObject().put("f", name).put("src", src));
+            JSONObject x = new JSONObject().put("f", name).put("src", src);
+            if (mime != null) x.put("m", mime);
+            a.put(x);
         } catch (Exception ignored) { }
     }
 
     private static void mergeImgs(JSONObject into, JSONObject from) {
         JSONArray a = from.optJSONArray("img");
-        if (a == null) return;
-        for (int i = 0; i < a.length(); i++) { JSONObject x = a.optJSONObject(i); if (x != null) addImg(into, x.optString("f"), x.optString("src")); }
+        if (a != null) for (int i = 0; i < a.length(); i++) { JSONObject x = a.optJSONObject(i); if (x != null) addImg(into, x.optString("f"), x.optString("src"), x.has("m") ? x.optString("m") : null); }
+        try { if (from.has("note") && !into.has("note")) into.put("note", from.optString("note")); } catch (Exception ignored) { }
     }
 
     /** 同一則訊息從不同地方來（通知、IG 資料庫）時對上用的鍵：套件＋訊息原文。 */
@@ -764,6 +769,7 @@ final class Mailer {
     private static String sendNowLocked(Context c) {
         if (System.currentTimeMillis() - lastMerge > 60_000L) mergeHistory(c);   // 有 root：先從系統的通知紀錄補回漏掉的（「立即寄出」剛補過就不再讀一次）
         resolvePhotos(c);   // 有 root：「傳了照片」的 LINE／IG 訊息去找原圖
+        resolveFiles(c);    // 有 root：LINE 的語音量秒數、文件附上
         JSONArray all;
         synchronized (LOCK) {
             all = dropNoise(c, readBuf(c));   // 舊版記下的、或清單後來才加的雜訊，寄出前再濾一次
@@ -788,13 +794,14 @@ final class Mailer {
                     if (attName.containsKey(f)) continue;
                     byte[] data = Media.read(c, f);
                     if (data == null) continue;
-                    mine.add(new MailMsg.Att(f, "image/jpeg", data));
+                    mine.add(new MailMsg.Att(f, imgs.optJSONObject(j).optString("m", "image/jpeg"), data));
                     add += data.length;
                 }
             }
             if (n > 0 && (bytes + add > Media.MAIL_CAP || atts.size() + mine.size() > Media.MAIL_MAX_IMGS)) break;
             for (MailMsg.Att a : mine) {
-                String nm = String.format(java.util.Locale.US, "img%02d.jpg", atts.size() + 1);
+                String ext = a.name.substring(a.name.lastIndexOf('.') + 1);
+                String nm = String.format(java.util.Locale.US, ext.equals("jpg") ? "img%02d.jpg" : "file%02d." + ext, atts.size() + 1);
                 attName.put(a.name, nm);
                 atts.add(new MailMsg.Att(nm, a.mime, a.data));
             }
@@ -908,6 +915,67 @@ final class Mailer {
         }
     }
 
+    /**
+     * LINE 的語音和文件：在 LINE 自己的 files/chats 裡找時間對得上的檔案（只讀）。語音只量秒數、不附；文件 10 MB 以下附上，太大的寫檔名大小。
+     * LINE 常常要你點開才下載語音和檔案，找不到就什麼都不寫。
+     */
+    static void resolveFiles(Context c) {
+        if (!rootMediaOn(c) || !"ok".equals(rootState(c))) return;
+        JSONArray buf;
+        synchronized (LOCK) { buf = readBuf(c); }
+        java.util.List<JSONObject> list = new java.util.ArrayList<>();
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < buf.length(); i++) {
+            JSONObject o = buf.optJSONObject(i);
+            if (o == null || !(o.optBoolean("voice") || o.optBoolean("file")) || o.optBoolean("ftried")) continue;
+            if (!Media.LINE.equals(o.optString("pkg")) || mentionsCode(o.optString("title"), o.optString("text"))) continue;
+            list.add(o);
+        }
+        if (list.isEmpty()) return;
+        list.sort((a, b) -> Long.compare(a.optLong("t"), b.optLong("t")));
+        int minutes = (int) Math.max(15, Math.min(2880, (now - list.get(0).optLong("t")) / 60_000L + 15));
+        java.util.List<Media.Hit> hits = Media.recentFiles(Media.photoDirsFor(Media.LINE), minutes);
+        java.util.Set<String> used = new java.util.HashSet<>();
+        java.util.Map<String, String[]> found = new java.util.HashMap<>();   // k → {附件檔名或 null, MIME, 來源／備註}
+        java.util.Set<String> tried = new java.util.HashSet<>();
+        for (JSONObject o : list) {
+            String k = o.optString("k");
+            tried.add(k);
+            boolean voice = o.optBoolean("voice");
+            java.util.List<Media.Hit> pool = new java.util.ArrayList<>();
+            for (Media.Hit h : hits) if (voice ? Media.isAudioKind(h.kind) : Media.isDocKind(h.kind)) pool.add(h);
+            for (Media.Hit h : Media.candidates(pool, o.optLong("t"), used)) {
+                used.add(h.path);
+                if (voice) {
+                    int sec = Media.audioSeconds(c, h.size <= Media.FILE_CAP ? Media.catFile(h.path) : null);
+                    found.put(k, new String[]{null, null, sec > 0 ? "語音 " + sec + " 秒（LINE 資料夾裡時間對得上的檔案，推測）" : "語音（秒數量不到）"});
+                } else if (h.size > Media.FILE_CAP) {
+                    found.put(k, new String[]{null, null, "文件 " + Media.sizeText(h.size) + "，超過 10 MB 沒附"});
+                } else {
+                    byte[] data = Media.catFile(h.path);
+                    String ext = Media.docExt(h.kind, data);
+                    String name = Media.saveFile(c, data, ext);
+                    String src = "LINE 收到的文件（" + ext.toUpperCase(java.util.Locale.ROOT) + "，" + Media.sizeText(h.size) + "；時間對得上，推測是這個）";
+                    found.put(k, name == null ? new String[]{null, null, "文件 " + Media.sizeText(h.size) + "，讀不到沒附"} : new String[]{name, Media.mimeOf(ext), src});
+                }
+                break;
+            }
+        }
+        synchronized (LOCK) {
+            JSONArray cur = readBuf(c);
+            for (int i = 0; i < cur.length(); i++) {
+                JSONObject o = cur.optJSONObject(i);
+                if (o == null || !tried.contains(o.optString("k"))) continue;
+                try { o.put("ftried", true); } catch (Exception ignored) { }
+                String[] f = found.get(o.optString("k"));
+                if (f == null) continue;
+                if (f[0] != null) addImg(o, f[0], f[2], f[1]);
+                else try { o.put("note", f[2]); } catch (Exception ignored) { }
+            }
+            writeBuf(c, cur);
+        }
+    }
+
     static String body(JSONArray items) throws Exception { return body(items, java.util.Collections.emptyMap(), null); }
 
     static String body(JSONArray items, java.util.Map<String, String> attName) throws Exception { return body(items, attName, null); }
@@ -951,9 +1019,10 @@ final class Mailer {
                         JSONObject x = imgs.optJSONObject(j);
                         if (x == null) continue;
                         String nm = attName.get(x.optString("f"));
-                        sb.append("  [").append(nm != null ? "附件 " + nm : "圖片太多，這封沒附").append("：").append(x.optString("src")).append("]\n");
+                        sb.append("  [").append(nm != null ? "附件 " + nm : (x.has("m") ? "附件太大，這封沒附" : "圖片太多，這封沒附")).append("：").append(x.optString("src")).append("]\n");
                     }
                 }
+                if (o.has("note")) sb.append("  [").append(o.optString("note")).append("]\n");
                 // 同一則通知的幾行共用一個狀態：寫在它最後一行後面
                 JSONObject next = i + 1 < g.size() ? g.get(i + 1) : null;
                 if (o.has("st") && (next == null || !o.optString("nk").equals(next.optString("nk")) || !next.has("st")))
