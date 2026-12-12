@@ -96,4 +96,36 @@ public class MailerTest {
         assertEquals(base - 30 * 60_000L + day, Mailer.nextDaily(base, 19 * 60 + 30, tpe));    // 19:30 已過：明天
         assertEquals(base + day, Mailer.nextDaily(base, 20 * 60, tpe));                        // 剛好現在：明天
     }
+
+    @Test public void bodyListsAttachments() throws Exception {
+        JSONObject o = new JSONObject().put("app", "LINE").put("t", 0L).put("title", "205公告").put("text", "蔡信忠：[圖片]");
+        Mailer.addImg(o, "0123456789abcdef.jpg", "聊天裡的圖片");
+        Mailer.addImg(o, "0123456789abcdef.jpg", "聊天裡的圖片");   // 同一張不加兩次
+        Mailer.addImg(o, "fedcba9876543210.jpg", "通知裡的圖片");
+        java.util.Map<String, String> names = new java.util.HashMap<>();
+        names.put("0123456789abcdef.jpg", "img01.jpg");
+        String b = Mailer.body(new JSONArray().put(o), names);
+        assertTrue(b, b.contains("[附件 img01.jpg：聊天裡的圖片]"));
+        assertTrue(b, b.contains("[圖片太多，這封沒附：通知裡的圖片]"));
+        assertTrue(b.contains("附件的圖片也一樣"));
+        assertEquals(2, Mailer.imagesIn(new JSONArray().put(o)).size());
+    }
+
+    @Test public void appDbMessagesSkipWhatNotificationsAlreadyHad() throws Exception {
+        JSONObject seen = new JSONObject();
+        long t = 1_765_450_000_000L;
+        seen.put(Mailer.contentKey("com.instagram.android", "市長回來能幹嘛嗎"), t);
+        AppDb.Row same = new AppDb.Row(); same.time = t + 20_000L; same.text = "市長回來能幹嘛嗎"; same.sender = "謝小明";
+        AppDb.Row hidden = new AppDb.Row(); hidden.time = t + 60_000L; hidden.text = "第五則"; hidden.sender = "謝小明";
+        java.util.List<JSONObject> items = AppDb.items("Instagram", "com.instagram.android", java.util.Arrays.asList(same, hidden));
+        JSONArray out = Mailer.addHistory(new JSONArray(), seen, items);
+        assertEquals(1, out.length());
+        assertEquals("第五則", out.getJSONObject(0).getString("text"));
+        assertEquals("謝小明", out.getJSONObject(0).getString("title"));
+        assertEquals(0, Mailer.addHistory(new JSONArray(), seen, items).length());   // 再讀一次也不重複
+    }
+
+    @Test public void diagnosticMailIsOwnMail() {
+        assertTrue(Mailer.isOwnMail("[Vertex] 通知診斷 2026-12-12", ""));
+    }
 }

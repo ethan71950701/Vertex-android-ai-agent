@@ -23,7 +23,7 @@ public class MainActivity extends Activity {
     private final Runnable clock = new Runnable() {
         @Override public void run() { updateCountdown(); ui.postDelayed(this, 1000); }
     };
-    private EditText eCid, eSecret, eTo, eInterval, eDaily;
+    private EditText eCid, eSecret, eTo, eInterval, eDaily, eBlock;
 
     static String t(String zh, String en) { return Locale.getDefault().getLanguage().startsWith("zh") ? zh : en; }
 
@@ -81,6 +81,41 @@ public class MainActivity extends Activity {
         button(box, t("4. 開啟並儲存", "4. Turn on and save"), v -> save(true));
         button(box, t("立即寄出待寄通知", "Send pending notifications now"), v -> sendNow());
         button(box, t("關閉", "Turn off"), v -> save(false));
+
+        TextView hMore = new TextView(this);
+        hMore.setText(t("內容更完整", "Richer content"));
+        hMore.setTextSize(18);
+        hMore.setPadding(0, p, 0, 0);
+        box.addView(hMore);
+        TextView iMore = new TextView(this);
+        iMore.setText(t("聊天通知（LINE、IG、Messenger…）會寄出整串對話和發話人。通知裡的圖片會縮小後附在信裡；銀行、支付、密碼類 App，以及提到驗證碼、密碼的通知，圖片一律不附。有 root 時，「傳了照片」的 LINE／IG 訊息會到它們自己的資料夾找時間對得上的原圖（推測，信裡會註明），IG 訊息一多只顯示「N 則訊息」時會讀 IG 的本機私訊資料補上文字；都只讀，不改它們的任何檔案。",
+                "Chat notifications (LINE, Instagram, Messenger…) are sent as the whole conversation with sender names. Pictures in notifications are shrunk and attached; pictures are never attached from banking, payment or password apps, or from notifications that mention codes or passwords. With root, LINE/Instagram \"sent a photo\" messages are matched by time to images in those apps' own folders (a best guess, marked in the mail), and when Instagram only shows \"N messages\" the text is read from Instagram's local message data. Read-only: nothing in those apps is changed."));
+        iMore.setPadding(0, p / 2, 0, p / 2);
+        box.addView(iMore);
+        android.widget.CheckBox cImg = new android.widget.CheckBox(this);
+        cImg.setText(t("附上通知裡的圖片", "Attach pictures from notifications"));
+        cImg.setChecked(Mailer.imagesOn(this));
+        cImg.setOnCheckedChangeListener((b2, v) -> Mailer.setImagesOn(this, v));
+        box.addView(cImg);
+        android.widget.CheckBox cRoot = new android.widget.CheckBox(this);
+        cRoot.setText(t("有 root 時讀 LINE／IG 的原圖與 IG 私訊文字", "With root, read LINE/Instagram original images and Instagram message text"));
+        cRoot.setChecked(Mailer.rootMediaOn(this));
+        cRoot.setOnCheckedChangeListener((b2, v) -> Mailer.setRootMediaOn(this, v));
+        box.addView(cRoot);
+        TextView lBlock = new TextView(this);
+        lBlock.setText(t("不要記的通知（一行一條）：套件名稱＝整個 App 不記；「App 名稱或套件: 關鍵字」＝那個 App 有這段字才不記；其他文字＝任何通知有這段字就不記", "Notifications to skip (one per line): a package name skips the whole app; \"app name or package: word\" skips that app's notifications containing the word; any other text skips every notification containing it"));
+        lBlock.setPadding(0, p / 2, 0, 0);
+        box.addView(lBlock);
+        eBlock = new EditText(this);
+        eBlock.setSingleLine(false);
+        eBlock.setMinLines(4);
+        eBlock.setMaxLines(12);
+        eBlock.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        eBlock.setText(Mailer.blockText(this));
+        box.addView(eBlock);
+        button(box, t("儲存不要記的清單", "Save skip list"), v -> { Mailer.setBlockText(this, eBlock.getText().toString()); toast(t("已儲存，之後的通知照新清單過濾", "Saved; later notifications use the new list")); });
+        button(box, t("清單恢復預設", "Reset list to default"), v -> { Mailer.setBlockText(this, Noise.DEFAULT); eBlock.setText(Noise.DEFAULT); toast(t("已恢復預設清單", "Default list restored")); });
+        button(box, t("寄一封診斷信（LINE／IG 通知欄位、資料夾與資料庫結構）", "Send a diagnostic email (LINE/Instagram notification fields, folder and database structure)"), v -> diag());
         ScrollView sv = new ScrollView(this);
         sv.addView(box);
         setContentView(sv);
@@ -148,6 +183,8 @@ public class MainActivity extends Activity {
                 : "noroot".equals(h) ? t("通知紀錄：沒有 root，只用通知存取記通知", "Notification history: no root; only notification access is used")
                 : t("通知紀錄：尚未讀取（下次寄信時會試）", "Notification history: not read yet (tried at the next send)"));
         if (!Mailer.canExact(this)) sb.append('\n').append(t("精準鬧鐘未允許：寄信時間可能被系統延後", "Exact alarms not allowed: sending may be delayed by the system"));
+        int dbRows = Mailer.prefs(this).getInt("db_rows_" + Media.IG, -1);
+        if (dbRows >= 0 && Mailer.rootMediaOn(this)) sb.append('\n').append(String.format(Locale.US, t("IG 本機私訊（root）：上次讀到 %d 則", "Instagram local messages (root): %d read last time"), dbRows));
         if (!Mailer.lastError(this).isEmpty()) sb.append('\n').append(t("上次寄信失敗：", "Last send failed: ")).append(Mailer.lastError(this));
         status.setText(sb);
     }
@@ -229,6 +266,19 @@ public class MainActivity extends Activity {
             String err = n == 0 ? null : Mailer.sendNow(app);
             runOnUiThread(() -> { toast(n == 0 ? t("沒有待寄的通知", "Nothing pending") : err == null ? t("已寄出", "Sent") : err); refresh(); });
         }, "mailer-now").start();
+    }
+
+    /** 診斷信：寄到同一個收件信箱，給 Claude 看 IG 收起來的通知到底帶了什麼、LINE／IG 的資料夾與資料庫長怎樣。 */
+    private void diag() {
+        if (!fieldsOk(true)) return;
+        saveFields();
+        final android.content.Context app = getApplicationContext();
+        toast(t("正在收集（有 root 時會跳幾次 root 授權提示），大約半分鐘", "Collecting (root prompts may appear), about half a minute"));
+        new Thread(() -> {
+            Mailer.applyRoot(app);
+            String err = Mailer.sendMail(app, Diag.SUBJECT + " " + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.TAIWAN).format(new java.util.Date()), Diag.report(app));
+            runOnUiThread(() -> toast(err == null ? t("診斷信已寄出", "Diagnostic email sent") : err));
+        }, "mailer-diag").start();
     }
 
     private void save(boolean enable) {
