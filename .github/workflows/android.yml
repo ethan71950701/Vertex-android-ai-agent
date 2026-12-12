@@ -116,6 +116,12 @@ jobs:
             android-overlay/app/build/outputs/apk/release/VertexMailer.apk
             android-overlay/app/build/outputs/apk/release/SHA256SUMS.txt
           if-no-files-found: error
+      # 只想試通知信時不用下載整包：VertexMailer.apk 另外放一個小的下載
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: VertexMailer-apk
+          path: android-overlay/app/build/outputs/apk/release/VertexMailer.apk
+          if-no-files-found: error
 
   # 手機版與 Windows 版的互傳協定互通測試（Java 對 Python，雙向＋回應金鑰）：獨立 job，不碰簽名金鑰；沒過就不發布
   interop:
