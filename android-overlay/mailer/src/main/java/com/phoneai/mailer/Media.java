@@ -171,10 +171,21 @@ final class Media {
     static boolean safeArg(String s) { return s != null && s.indexOf('\'') < 0 && s.indexOf('\n') < 0 && s.indexOf('\r') < 0 && s.indexOf('\0') < 0; }
 
     /** 用 root 跑一個指令，回傳標準輸出的位元組（最多 max）；失敗或逾時回傳 null。要在背景執行緒呼叫。 */
+    /**
+     * 在「全系統」的掛載空間執行。Android 11 起每個 App 看到的 /data/data 只有自己（App 資料隔離），
+     * su 預設沿用本 App 的掛載空間，所以 LINE／IG 的 /data/data 看起來不存在；用 nsenter 進到 init（PID 1）的掛載空間就看得到。
+     * 沒有 nsenter 的機器照舊直接跑。
+     */
+    static String globalNs(String cmd) {
+        String q = "'" + cmd.replace("'", "'\\''") + "'";
+        return "if command -v nsenter >/dev/null 2>&1 && nsenter -t 1 -m -- true 2>/dev/null; then exec nsenter -t 1 -m -- /system/bin/sh -c " + q
+                + "; else exec /system/bin/sh -c " + q + "; fi";
+    }
+
     static byte[] su(String cmd, int timeoutSec, int max) {
         Process p = null;
         try {
-            p = new ProcessBuilder("su", "-c", cmd).redirectErrorStream(false).start();
+            p = new ProcessBuilder("su", "-c", globalNs(cmd)).redirectErrorStream(false).start();
             try { p.getOutputStream().close(); } catch (Exception ignored) { }
             final Process proc = p;
             Thread dog = new Thread(() -> {

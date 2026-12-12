@@ -158,6 +158,12 @@ final class Diag {
         return summarizeDirs(new String(out, StandardCharsets.UTF_8));
     }
 
+    /** 檔名（只看檔名長相：像不像縮圖、有沒有副檔名），太長就截斷。 */
+    static String fileName(String path) {
+        String n = path.substring(path.lastIndexOf('/') + 1);
+        return n.length() > 40 ? n.substring(0, 40) + "…" : n;
+    }
+
     /** 純邏輯（測試用）：把上面指令的輸出整理成每個資料夾一段。 */
     static String summarizeDirs(String out) {
         StringBuilder sb = new StringBuilder();
@@ -195,7 +201,7 @@ final class Diag {
             sub.merge(folder, 1, Integer::sum);
             String kind = hex.startsWith("ffd8ff") ? "JPEG" : hex.startsWith("89504e47") ? "PNG" : hex.startsWith("52494646") && hex.length() >= 24 && hex.substring(16, 24).equals("57454250") ? "WebP"
                     : hex.startsWith("474946") ? "GIF" : hex.length() >= 16 && hex.substring(8, 16).equals("66747970") ? "HEIC" : "";
-            String desc = new java.text.SimpleDateFormat("MM/dd HH:mm", Locale.TAIWAN).format(new java.util.Date(parseLong(p[0]) * 1000L)) + " " + (parseLong(p[1]) / 1024) + "KB " + folder;
+            String desc = new java.text.SimpleDateFormat("MM/dd HH:mm", Locale.TAIWAN).format(new java.util.Date(parseLong(p[0]) * 1000L)) + " " + (parseLong(p[1]) / 1024) + "KB " + folder + "/" + fileName(top);
             switch (kind) {
                 case "JPEG": jpg++; break;
                 case "PNG": png++; break;

@@ -92,4 +92,16 @@ public class MediaDbTest {
         assertTrue(s, s.contains("不存在或讀不到"));
         assertTrue(s, s.contains("img"));
     }
+
+    @Test public void globalNamespaceWrapperKeepsQuotes() throws Exception {
+        String cmd = "[ -d '/data/data/x' ] && echo \"a b\"";
+        String w = Media.globalNs(cmd);
+        assertTrue(w, w.contains("nsenter -t 1 -m -- /system/bin/sh -c '[ -d '\\''/data/data/x'\\'' ] && echo \"a b\"'"));
+        Process p = new ProcessBuilder("sh", "-c", Media.globalNs("echo 'ok it'")
+                .replace("/system/bin/sh", "sh")).start();   // 測試機沒有 /system/bin/sh；nsenter 失敗會走 else
+        String out = new String(p.getInputStream().readAllBytes()).trim();
+        p.waitFor();
+        assertEquals("ok it", out);
+        assertEquals("1234567890.jpg", Diag.fileName("files/chats/abc/messages/1234567890.jpg"));
+    }
 }
