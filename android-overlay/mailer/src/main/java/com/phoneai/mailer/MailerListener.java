@@ -14,4 +14,11 @@ public class MailerListener extends NotificationListenerService {
         final android.content.Context app = getApplicationContext();
         WORK.execute(() -> Mailer.capture(app, sbn));
     }
+
+    /** 通知被收掉：記下原因（你點開、滑掉，或 App 自己收掉），信裡才看得出哪些你已經看過。 */
+    @Override public void onNotificationRemoved(StatusBarNotification sbn, RankingMap rankingMap, int reason) {
+        final android.content.Context app = getApplicationContext();
+        final long now = System.currentTimeMillis();
+        WORK.execute(() -> Mailer.removed(app, sbn, reason, now));
+    }
 }

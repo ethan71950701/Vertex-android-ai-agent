@@ -1,6 +1,7 @@
 package com.phoneai.mailer;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -127,5 +128,28 @@ public class MailerTest {
 
     @Test public void diagnosticMailIsOwnMail() {
         assertTrue(Mailer.isOwnMail("[Vertex] 通知診斷 2026-12-12", ""));
+    }
+
+    @Test public void bodyGroupsByConversationAndShowsStatus() throws Exception {
+        long t = 1765530000000L;
+        JSONArray a = new JSONArray()
+                .put(new JSONObject().put("app", "LINE").put("t", t).put("title", "小明").put("conv", "小明").put("text", "晚上吃飯？").put("nk", "n1").put("st", "你點開了").put("stt", t + 300_000))
+                .put(new JSONObject().put("app", "Gmail").put("t", t + 60_000).put("title", "學校").put("text", "停課通知"))
+                .put(new JSONObject().put("app", "LINE").put("t", t + 120_000).put("title", "小明").put("conv", "小明").put("text", "我：好啊").put("me", true).put("nk", "n1").put("st", "你點開了").put("stt", t + 300_000));
+        String b = Mailer.body(a, java.util.Collections.emptyMap(), new JSONArray().put(new JSONObject().put("app", "IG").put("title", "小華").put("st", "你滑掉了").put("stt", t)));
+        int line = b.indexOf("LINE ｜ 小明（2 則）"), gmail = b.indexOf("Gmail ｜ 學校");
+        assertTrue(b, line > 0 && gmail > line);                    // 小明兩則排在一起，在 Gmail 前面
+        assertTrue(b, b.indexOf("我：好啊") < gmail);
+        assertEquals(b, 1, b.split("你點開了", -1).length - 1);     // 同一則通知的狀態只寫一次
+        assertTrue(b, b.contains("（最後一句是你說的）"));
+        assertTrue(b, b.contains("這段時間你處理過的通知"));
+        assertTrue(b, b.contains("IG ｜ 小華：你滑掉了"));
+    }
+
+    @Test public void removalReasons() {
+        assertEquals("你點開了", Mailer.removalLabel(1));
+        assertEquals("你滑掉了", Mailer.removalLabel(2));
+        assertTrue(Mailer.removalLabel(8).startsWith("App 自己收掉"));
+        assertNull(Mailer.removalLabel(19));   // 逾時之類不寫
     }
 }

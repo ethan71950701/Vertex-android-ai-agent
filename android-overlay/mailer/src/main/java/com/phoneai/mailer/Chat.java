@@ -73,6 +73,7 @@ final class Chat {
                 JSONObject o = Mailer.item(app, pkg, t, title, body);
                 if (o == null) continue;
                 o.put("k", k).put("conv", c).put("ct", Mailer.contentKey(pkg, m.text));
+                if (m.sender == null) o.put("me", true);   // 自己說的（在通知上直接回覆、或 App 把你的回覆也放進對話）
                 if (img && m.uri != null) o.put("uri", m.uri).put("mime", m.mime);
                 if (img || isPhotoText(text)) o.put("photo", true);
                 out.add(o);
