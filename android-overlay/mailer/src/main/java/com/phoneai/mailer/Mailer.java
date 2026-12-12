@@ -362,6 +362,9 @@ final class Mailer {
             if (text == null) text = ex.getCharSequence(Notification.EXTRA_TEXT);
             String rt = title == null ? "" : title.toString(), rx = text == null ? "" : text.toString();
             if (Noise.blocked(noiseRules(c), app, pkg, rt, rx)) return;
+            // 播放控制（暫停時不算常駐，上面擋不到）和充電進度，不管哪個 App 都不記
+            if (Noise.mediaNotification(ex.containsKey(Notification.EXTRA_MEDIA_SESSION), ex.getString(Notification.EXTRA_TEMPLATE), n.category)) return;
+            if (Noise.byType(Diag.chatApp(pkg), n.getChannelId(), null, rt, rx)) return;
             if (Diag.chatApp(pkg)) Diag.record(c, sbn);
             long post = sbn.getPostTime();
             String nkey = NotifHistory.key(pkg, post, rt);
@@ -601,6 +604,7 @@ final class Mailer {
             String app = labels.get(e.pkg);
             if (app == null) { app = label(c, e.pkg); labels.put(e.pkg, app); }
             if (isProtected(app, e.pkg) || Noise.blocked(noiseRules(c), app, e.pkg, e.title, e.text)) continue;
+            if (Noise.byType(Diag.chatApp(e.pkg), e.channelId, e.channelName, e.title, e.text)) continue;   // 系統紀錄連播放控制、每 1% 的充電都存，照管道和文字擋
             try {
                 JSONObject o = item(app, e.pkg, e.time, e.title, e.text);
                 if (o != null) items.add(o);
@@ -632,6 +636,21 @@ final class Mailer {
         if (a.length() <= max) return a;
         JSONArray out = new JSONArray();
         for (int i = a.length() - max; i < a.length(); i++) out.put(a.get(i));
+        return out;
+    }
+
+    /** 已經記下的項目再照封鎖清單和充電文字濾一次（播放控制那種看不到版型，只能靠清單）。 */
+    static JSONArray dropNoise(Context c, JSONArray buf) {
+        JSONArray out = new JSONArray();
+        java.util.List<Noise.Rule> r = noiseRules(c);
+        for (int i = 0; i < buf.length(); i++) {
+            JSONObject o = buf.optJSONObject(i);
+            if (o == null) continue;
+            String app = o.optString("app"), pkg = o.optString("pkg"), t = o.optString("title"), x = o.optString("text");
+            if (Noise.blocked(r, app, pkg, t, x)) continue;
+            if (!o.has("conv") && !Diag.chatApp(pkg) && Noise.chargingText(t, x)) continue;
+            out.put(o);
+        }
         return out;
     }
 
@@ -671,7 +690,10 @@ final class Mailer {
         if (System.currentTimeMillis() - lastMerge > 60_000L) mergeHistory(c);   // 有 root：先從系統的通知紀錄補回漏掉的（「立即寄出」剛補過就不再讀一次）
         resolvePhotos(c);   // 有 root：「傳了照片」的 LINE／IG 訊息去找原圖
         JSONArray all;
-        synchronized (LOCK) { all = readBuf(c); }
+        synchronized (LOCK) {
+            all = dropNoise(c, readBuf(c));   // 舊版記下的、或清單後來才加的雜訊，寄出前再濾一次
+            writeBuf(c, all);
+        }
         if (all.length() == 0) return null;
         // 一封最多 300 則；附件總大小、張數到上限就停，剩下的下一封
         JSONArray part = new JSONArray();

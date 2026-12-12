@@ -88,4 +88,52 @@ final class Noise {
         }
         return false;
     }
+
+    // ---- 照「類型」擋：不管是哪個 App，也不用一個個加進清單 ----
+
+    private static final java.util.regex.Pattern CHARGE_WORD = java.util.regex.Pattern.compile(
+            "充電|充电|快充|電池|电池|電量|电量|charging|charged|battery", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern PERCENT = java.util.regex.Pattern.compile("\\d{1,3}\\s*[%％]");
+    private static final java.util.regex.Pattern MEDIA_CHANNEL = java.util.regex.Pattern.compile(
+            "playback|player|now_?playing|media_?(session|playback|control|notification|channel)|^media$|music|"
+            + "背景播放|正在播放|播放控制|音樂播放|音乐播放|媒體播放|媒体播放|媒體控制|媒体控制",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern CHARGE_CHANNEL = java.util.regex.Pattern.compile(
+            "battery|charg|power_?(status|connected)|充電|充电|電池|电池", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** 「正在充電 69%」「電池電量 80%」這種：有充電／電池字眼又有百分比。聊天 App 不套用（朋友說「充電到 80%」要留）。 */
+    static boolean chargingText(String title, String text) {
+        String t = (title == null ? "" : title) + "\n" + (text == null ? "" : text);
+        return CHARGE_WORD.matcher(t).find() && PERCENT.matcher(t).find();
+    }
+
+    /** 通知管道的 ID 或名稱看得出是播放控制或充電／電池狀態。 */
+    static boolean noiseChannel(String channelId, String channelName) {
+        for (String s : new String[]{channelId, channelName}) {
+            if (s == null || s.isEmpty()) continue;
+            if (MEDIA_CHANNEL.matcher(s).find() || CHARGE_CHANNEL.matcher(s).find()) return true;
+        }
+        return false;
+    }
+
+    /** 正在通知列上的播放控制：帶媒體工作階段、用 MediaStyle 版型，或分類是「播放控制」。暫停時它不算常駐，所以要另外擋。 */
+    static boolean mediaNotification(boolean hasMediaSession, String template, String category) {
+        return hasMediaSession
+                || (template != null && (template.contains("MediaStyle") || template.contains("MediaCustomViewStyle")))
+                || "transport".equals(category);
+    }
+
+    /** 照類型該不該擋（充電進度、播放控制）。chat＝聊天 App，只看管道，不看文字。 */
+    static boolean byType(boolean chat, String channelId, String channelName, String title, String text) {
+        if (noiseChannel(channelId, channelName)) return !chat || isMediaOnly(channelId, channelName);
+        return !chat && chargingText(title, text);
+    }
+
+    /** 聊天 App 的管道只在明確是播放類時才擋（例如 IG 的音樂），不因名稱裡有 battery 之類就擋掉訊息。 */
+    private static boolean isMediaOnly(String channelId, String channelName) {
+        for (String s : new String[]{channelId, channelName}) {
+            if (s != null && !s.isEmpty() && MEDIA_CHANNEL.matcher(s).find()) return true;
+        }
+        return false;
+    }
 }

@@ -22,7 +22,7 @@ final class NotifHistory {
     static final int OK = 0, OFF = 1, FAILED = 2;
 
     static final class Entry {
-        String pkg = "", title = "", text = "";
+        String pkg = "", title = "", text = "", channelId = "", channelName = "";
         long time;
     }
 
@@ -111,6 +111,8 @@ final class NotifHistory {
                     i = (int) v[1];
                     if (f == 9) e.time = v[0];
                     else if (f == 2 && e.pkg.isEmpty() && v[0] >= 1 && v[0] <= pool.size()) e.pkg = pool.get((int) v[0] - 1);   // 系統存的是「位置＋1」（0 代表沒填），直接拿會對到字母順序的下一個 App
+                    else if (f == 4 && e.channelName.isEmpty() && v[0] >= 1 && v[0] <= pool.size()) e.channelName = pool.get((int) v[0] - 1);   // 通知管道名稱、ID 也一樣存位置＋1
+                    else if (f == 6 && e.channelId.isEmpty() && v[0] >= 1 && v[0] <= pool.size()) e.channelId = pool.get((int) v[0] - 1);
                     continue;
                 }
                 if (w == 1) { i += 8; continue; }
@@ -120,9 +122,9 @@ final class NotifHistory {
                 i = (int) n[1];
                 int len = (int) n[0];
                 if (len < 0 || i + len > b.length) break;
-                if (f == 1 || f == 10 || f == 11) {
+                if (f == 1 || f == 3 || f == 5 || f == 10 || f == 11) {
                     String s = new String(b, i, len, StandardCharsets.UTF_8);
-                    if (f == 1) e.pkg = s; else if (f == 10) e.title = s; else e.text = s;
+                    if (f == 1) e.pkg = s; else if (f == 3) e.channelName = s; else if (f == 5) e.channelId = s; else if (f == 10) e.title = s; else e.text = s;
                 }
                 i += len;
             }

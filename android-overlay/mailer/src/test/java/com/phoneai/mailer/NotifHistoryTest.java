@@ -64,6 +64,26 @@ public class NotifHistoryTest {
         assertEquals("com.google.android.gm", e.get(2).pkg);
     }
 
+    @Test public void readsChannelIdAndName() {
+        ByteArrayOutputStream pool = new ByteArrayOutputStream();
+        str(pool, 2, "com.spotify.music");
+        str(pool, 2, "playback_channel");
+        ByteArrayOutputStream n = new ByteArrayOutputStream();
+        num(n, 2, 1);
+        num(n, 6, 2);                 // 管道 ID 用字串表位置＋1
+        str(n, 3, "Spotify 播放");     // 管道名稱直接寫字串
+        num(n, 9, 1765430000000L);
+        str(n, 10, "魔術先生");
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        bytes(o, 1, pool.toByteArray());
+        bytes(o, 3, n.toByteArray());
+        List<NotifHistory.Entry> e = NotifHistory.parse(o.toByteArray());
+        assertEquals(1, e.size());
+        assertEquals("com.spotify.music", e.get(0).pkg);
+        assertEquals("playback_channel", e.get(0).channelId);
+        assertEquals("Spotify 播放", e.get(0).channelName);
+    }
+
     @Test public void badBytesDoNotThrow() {
         assertEquals(0, NotifHistory.parse(new byte[]{(byte) 0xff, (byte) 0xff, 0x1a, 0x7f}).size());
         assertEquals(0, NotifHistory.parse(new byte[0]).size());

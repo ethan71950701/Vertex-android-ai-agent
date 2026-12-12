@@ -103,7 +103,7 @@ public class MainActivity extends Activity {
         cRoot.setOnCheckedChangeListener((b2, v) -> Mailer.setRootMediaOn(this, v));
         box.addView(cRoot);
         TextView lBlock = new TextView(this);
-        lBlock.setText(t("不要記的通知（一行一條）：套件名稱＝整個 App 不記；「App 名稱或套件: 關鍵字」＝那個 App 有這段字才不記；其他文字＝任何通知有這段字就不記", "Notifications to skip (one per line): a package name skips the whole app; \"app name or package: word\" skips that app's notifications containing the word; any other text skips every notification containing it"));
+        lBlock.setText(t("不要記的通知（一行一條）：套件名稱＝整個 App 不記；「App 名稱或套件: 關鍵字」＝那個 App 有這段字才不記；其他文字＝任何通知有這段字就不記。播放控制和充電進度不管在不在清單都不記", "Notifications to skip (one per line): a package name skips the whole app; \"app name or package: word\" skips that app's notifications containing the word; any other text skips every notification containing it. Playback controls and charging progress are always skipped"));
         lBlock.setPadding(0, p / 2, 0, 0);
         box.addView(lBlock);
         eBlock = new EditText(this);

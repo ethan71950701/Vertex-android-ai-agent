@@ -45,4 +45,33 @@ public class NoiseTest {
         assertFalse(Noise.blocked(Noise.parse(""), "哔哩哔哩", "tv.danmaku.bili", "a", "b"));
         assertFalse(Noise.blocked(Noise.parse(null), "x", "y", "z", "w"));
     }
+
+    @Test public void chargingProgressFromAnyApp() {
+        assertTrue(Noise.chargingText("正在充電 69%", ""));
+        assertTrue(Noise.chargingText("Charging", "Battery 80 %"));
+        assertTrue(Noise.chargingText("超級快充", "已充電 45％"));
+        assertFalse(Noise.chargingText("正在充電", "記得帶充電線"));   // 沒有百分比
+        assertFalse(Noise.chargingText("折扣", "全館 20% off"));          // 沒有充電字眼
+        assertTrue(Noise.byType(false, null, null, "系統 UI", "正在充電 70%"));
+        assertFalse(Noise.byType(true, null, null, "小明", "手機充電到 80% 了"));   // 聊天訊息不看文字
+    }
+
+    @Test public void mediaAndBatteryChannels() {
+        assertTrue(Noise.noiseChannel("playback_channel", null));
+        assertTrue(Noise.noiseChannel("", "背景播放"));
+        assertTrue(Noise.noiseChannel("media", ""));
+        assertTrue(Noise.noiseChannel("battery_status", null));
+        assertFalse(Noise.noiseChannel("messages", "訊息"));
+        assertFalse(Noise.noiseChannel("social_media_mentions", null));
+        assertTrue(Noise.byType(true, "music_player", null, "IG", "正在播放"));
+        assertFalse(Noise.byType(true, "battery_saver_tips", null, "小明", "嗨"));
+    }
+
+    @Test public void mediaStyleNotification() {
+        assertTrue(Noise.mediaNotification(true, null, null));
+        assertTrue(Noise.mediaNotification(false, "android.app.Notification$MediaStyle", null));
+        assertTrue(Noise.mediaNotification(false, "android.app.Notification$DecoratedMediaCustomViewStyle", null));
+        assertTrue(Noise.mediaNotification(false, null, "transport"));
+        assertFalse(Noise.mediaNotification(false, "android.app.Notification$MessagingStyle", "msg"));
+    }
 }
