@@ -927,7 +927,7 @@ final class Mailer {
         long now = System.currentTimeMillis();
         for (int i = 0; i < buf.length(); i++) {
             JSONObject o = buf.optJSONObject(i);
-            if (o == null || !(o.optBoolean("voice") || o.optBoolean("file")) || o.optBoolean("ftried")) continue;
+            if (o == null || !(o.optBoolean("voice") || o.optBoolean("file") || o.optBoolean("video")) || o.optBoolean("ftried")) continue;
             if (!Media.LINE.equals(o.optString("pkg")) || mentionsCode(o.optString("title"), o.optString("text"))) continue;
             list.add(o);
         }
@@ -941,15 +941,28 @@ final class Mailer {
         for (JSONObject o : list) {
             String k = o.optString("k");
             tried.add(k);
-            boolean voice = o.optBoolean("voice");
+            boolean voice = o.optBoolean("voice"), video = o.optBoolean("video");
             java.util.List<Media.Hit> pool = new java.util.ArrayList<>();
-            for (Media.Hit h : hits) if (voice ? Media.isAudioKind(h.kind) : Media.isDocKind(h.kind)) pool.add(h);
+            for (Media.Hit h : hits) if (voice ? Media.isAudioKind(h.kind) : video ? Media.isVideoKind(h.kind) : Media.isDocKind(h.kind)) pool.add(h);
+            int tries = 0;
             for (Media.Hit h : Media.candidates(pool, o.optLong("t"), used)) {
+                if (tries++ >= 3) break;
+                if (voice || video) {
+                    java.io.File tmp = Media.copyToCache(c, h.path);
+                    byte[][] frame = new byte[1][];
+                    int[] pr = Media.probe(tmp, video && imagesOn(c) ? frame : null);
+                    if (tmp != null) tmp.delete();
+                    if ((pr[1] == 1) != video) continue;   // 語音找到的是影片、或影片找到的是語音：換下一個
+                    used.add(h.path);
+                    String len = pr[0] > 0 ? " " + pr[0] + " 秒" : "";
+                    if (voice) { found.put(k, new String[]{null, null, "語音" + len + "（LINE 資料夾裡時間對得上的檔案，推測）"}); break; }
+                    String name = frame[0] == null ? null : Media.save(c, frame[0]);
+                    String src = "影片" + len + "（" + Media.sizeText(h.size) + "）的一格畫面，LINE 資料夾裡時間對得上的影片，推測";
+                    found.put(k, name == null ? new String[]{null, null, "影片" + len + "（" + Media.sizeText(h.size) + "，截不到畫面）"} : new String[]{name, null, src});
+                    break;
+                }
                 used.add(h.path);
-                if (voice) {
-                    int sec = Media.audioSeconds(c, h.size <= Media.FILE_CAP ? Media.catFile(h.path) : null);
-                    found.put(k, new String[]{null, null, sec > 0 ? "語音 " + sec + " 秒（LINE 資料夾裡時間對得上的檔案，推測）" : "語音（秒數量不到）"});
-                } else if (h.size > Media.FILE_CAP) {
+                if (h.size > Media.FILE_CAP) {
                     found.put(k, new String[]{null, null, "文件 " + Media.sizeText(h.size) + "，超過 10 MB 沒附"});
                 } else {
                     byte[] data = Media.catFile(h.path);
@@ -969,7 +982,7 @@ final class Mailer {
                 try { o.put("ftried", true); } catch (Exception ignored) { }
                 String[] f = found.get(o.optString("k"));
                 if (f == null) continue;
-                if (f[0] != null) addImg(o, f[0], f[2], f[1]);
+                if (f[0] != null) addImg(o, f[0], f[2], f[1]);   // 影片截圖沒有 MIME，跟圖片一樣當 JPEG
                 else try { o.put("note", f[2]); } catch (Exception ignored) { }
             }
             writeBuf(c, cur);

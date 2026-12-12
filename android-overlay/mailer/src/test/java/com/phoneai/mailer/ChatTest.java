@@ -95,5 +95,11 @@ public class ChatTest {
         org.json.JSONObject o = new org.json.JSONObject();
         Chat.markMedia(o, "傳送了檔案");
         assertTrue(o.optBoolean("file"));
+        assertTrue(Chat.isVideoText("傳送了影片"));
+        assertTrue(Chat.isVideoText("Sent a video"));
+        assertFalse(Chat.isVideoText("今天看了一部影片很好笑"));
+        org.json.JSONObject v = new org.json.JSONObject();
+        Chat.markMedia(v, "傳送了影片");
+        assertTrue(v.optBoolean("video") && !v.has("file"));
     }
 }

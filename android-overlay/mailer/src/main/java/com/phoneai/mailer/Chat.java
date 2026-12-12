@@ -39,12 +39,19 @@ final class Chat {
             "(傳送|传送|發送|发送|傳)了(一個|一个|\\d+個|\\d+个)?(檔案|文件|档案)|^\\s*\\[?(檔案|文件|File)\\]?|sent (a |an |\\d+ )?files?"
                     + "|\\.(pdf|docx?|xlsx?|pptx?)\\b", Pattern.CASE_INSENSITIVE);
 
+    /** 傳了影片（要去截一張畫面的）。 */
+    private static final Pattern VIDEO_TEXT = Pattern.compile(
+            "(傳送|传送|發送|发送|傳)了(一部|一段|一個|一个|\\d+部|\\d+段|\\d+個)?(影片|視訊|视频|視頻)|sent (a |an |\\d+ )?videos?|^\\s*\\[?(影片|视频|Video)\\]?\\s*$",
+            Pattern.CASE_INSENSITIVE);
+
     static boolean isVoiceText(String t) { return t != null && VOICE_TEXT.matcher(t).find(); }
+    static boolean isVideoText(String t) { return t != null && VIDEO_TEXT.matcher(t).find(); }
     static boolean isFileText(String t) { return t != null && !isVoiceText(t) && FILE_TEXT.matcher(t).find(); }
 
     /** 照片、語音、檔案的標記（給之後去 LINE 資料夾找檔案用）。 */
     static void markMedia(JSONObject o, String text) throws org.json.JSONException {
         if (isVoiceText(text)) o.put("voice", true);
+        else if (isVideoText(text)) o.put("video", true);
         else if (isFileText(text)) o.put("file", true);
     }
 

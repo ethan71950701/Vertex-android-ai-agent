@@ -333,12 +333,13 @@ final class Media {
             String brand = hex.substring(16, 24);
             if (brand.equals("4d344120") || brand.equals("4d344220")) return "M4A";   // 'M4A ' 'M4B '
             if (brand.startsWith("6865") || brand.startsWith("6d696631") || brand.startsWith("61766966")) return "";   // heic／mif1／avif 是圖片
-            return "M4A";
+            return "MP4";   // isom、mp42、3gp…：可能是語音也可能是影片，要量了才知道
         }
         return "";
     }
 
-    static boolean isAudioKind(String k) { return k.equals("M4A") || k.equals("AAC") || k.equals("OGG") || k.equals("AMR"); }
+    static boolean isAudioKind(String k) { return k.equals("M4A") || k.equals("MP4") || k.equals("AAC") || k.equals("OGG") || k.equals("AMR"); }
+    static boolean isVideoKind(String k) { return k.equals("MP4"); }
     static boolean isDocKind(String k) { return k.equals("PDF") || k.equals("ZIP") || k.equals("DOC"); }
 
     static List<Hit> parseFileHits(String out) {
@@ -410,22 +411,38 @@ final class Media {
         } catch (Throwable t) { return null; }
     }
 
-    /** 語音檔幾秒：寫到自己的暫存檔再量，量完刪掉。量不到回傳 -1。 */
-    static int audioSeconds(Context c, byte[] data) {
-        if (data == null) return -1;
-        File f = new File(c.getCacheDir(), "voice.tmp");
+    /** 用 root 把 LINE 共用空間裡的一個檔案複製到本 App 的快取（只讀來源），回傳複本；失敗 null。用完要刪。 */
+    static File copyToCache(Context c, String src) {
+        if (!safeArg(src) || !src.startsWith("/data/media/0/Android/data/" + LINE + "/")) return null;
+        File dst = new File(c.getCacheDir(), "media.tmp");
+        dst.delete();
+        String d = dst.getAbsolutePath();
+        if (!safeArg(d)) return null;
+        int uid = android.os.Process.myUid();
+        su("cp '" + src + "' '" + d + "' && chown " + uid + ":" + uid + " '" + d + "' && chmod 600 '" + d + "'; restorecon '" + d + "' 2>/dev/null; true", 60, 1 << 16);
+        return dst.length() > 0 ? dst : null;
+    }
+
+    /** 量語音或影片：{秒數（量不到 -1）, 有沒有畫面（1／0）}；有畫面時順便截一張（1 秒處，太短就第一格），縮成附件用的 JPEG 放在 frame[0]。 */
+    static int[] probe(File f, byte[][] frame) {
+        int[] r = {-1, 0};
+        if (f == null) return r;
         android.media.MediaMetadataRetriever mr = new android.media.MediaMetadataRetriever();
         try {
-            java.nio.file.Files.write(f.toPath(), data);
             mr.setDataSource(f.getAbsolutePath());
             String d = mr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION);
-            return d == null ? -1 : (int) Math.round(Long.parseLong(d) / 1000.0);
-        } catch (Throwable t) {
-            return -1;
+            if (d != null) r[0] = (int) Math.round(Long.parseLong(d) / 1000.0);
+            r[1] = "yes".equals(mr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)) ? 1 : 0;
+            if (r[1] == 1 && frame != null) {
+                long at = r[0] >= 2 ? 1_000_000L : 0L;
+                Bitmap b = mr.getFrameAtTime(at, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                frame[0] = jpeg(b);
+            }
+        } catch (Throwable ignored) {
         } finally {
             try { mr.release(); } catch (Throwable ignored) { }
-            f.delete();
         }
+        return r;
     }
 
     /** 用 root 讀一個檔案（cat）；太大或失敗回傳 null。 */
