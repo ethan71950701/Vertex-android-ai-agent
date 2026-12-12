@@ -24,6 +24,9 @@ final class Diag {
     private Diag() { }
 
     static final String SUBJECT = "[Vertex] 通知診斷";
+    /** Google Classroom：學校帳號擋外部 App，只能看手機上 App 自己存的資料（只看結構和筆數，不讀內容）。 */
+    static final String CLASSROOM = "com.google.android.apps.classroom";
+
     static final String[] CHAT_PKGS = {Media.LINE, Media.IG, "com.facebook.orca", "com.whatsapp", "org.telegram.messenger"};
     private static final int KEEP_PER_APP = 6, MAX_STR = 160;
 
@@ -127,6 +130,9 @@ final class Diag {
                 sb.append(dbs(c, pkg));
                 sb.append('\n');
             }
+            sb.append("== Classroom 資料庫（只列表名、欄位名、筆數）==\n");
+            sb.append(dbs(c, CLASSROOM));
+            sb.append('\n');
         } else {
             sb.append("沒有 root（或還沒檢查），略過資料夾與資料庫。\n\n");
         }
@@ -227,6 +233,12 @@ final class Diag {
         return sb.toString();
     }
 
+    /** Classroom 資料庫裡可能放課程、作業、繳交、公告的表。 */
+    static boolean classroomTable(String tn) {
+        return tn.contains("course") || tn.contains("work") || tn.contains("assign") || tn.contains("submission") || tn.contains("stream")
+                || tn.contains("announce") || tn.contains("topic") || tn.contains("material") || tn.contains("task") || tn.contains("item");
+    }
+
     private static long parseLong(String s) { try { return Long.parseLong(s); } catch (Exception e) { return 0; } }
 
     /** 每個資料庫：大小、表名與欄位、筆數、猜到的訊息表與最近 24 小時的訊息數（不含內容）。 */
@@ -241,7 +253,8 @@ final class Diag {
         for (Media.Hit h : list) {
             String n = h.path.substring(h.path.lastIndexOf('/') + 1);
             if (n.endsWith("-wal") || n.endsWith("-shm") || n.endsWith("-journal") || h.size > 300L * 1024 * 1024) continue;
-            if (!(n.contains("direct") || n.contains("msys") || n.contains("message") || n.contains("thread") || n.contains("naver_line") || n.contains("chat"))) continue;
+            boolean cls = CLASSROOM.equals(pkg);
+            if (!cls && !(n.contains("direct") || n.contains("msys") || n.contains("message") || n.contains("thread") || n.contains("naver_line") || n.contains("chat"))) continue;
             File f = AppDb.copy(c, pkg, h.path);
             if (f == null) { sb.append("  ").append(n).append("：複製失敗\n"); continue; }
             try (SQLiteDatabase db = SQLiteDatabase.openDatabase(f.getAbsolutePath(), null, SQLiteDatabase.OPEN_READWRITE)) {
@@ -250,14 +263,28 @@ final class Diag {
                 int shown = 0;
                 for (AppDb.Table t : ts) {
                     String tn = t.name.toLowerCase(Locale.ROOT);
-                    if (!(tn.contains("message") || tn.contains("thread") || tn.contains("contact") || tn.contains("user") || tn.contains("chat"))) continue;
-                    if (shown++ >= 15) break;
+                    if (cls ? !classroomTable(tn) : !(tn.contains("message") || tn.contains("thread") || tn.contains("contact") || tn.contains("user") || tn.contains("chat"))) continue;
+                    if (shown++ >= (cls ? 30 : 15)) break;
                     long cnt = -1;
                     try (android.database.Cursor cu = db.rawQuery("SELECT COUNT(*) FROM " + AppDb.q(t.name), null)) { if (cu.moveToFirst()) cnt = cu.getLong(0); } catch (Exception ignored) { }
                     String cols = String.join(",", t.cols);
                     if (cols.length() > 400) cols = cols.substring(0, 400) + "…";
                     sb.append("    ").append(t.name).append("（").append(cnt).append(" 筆）：").append(cols).append('\n');
+                    if (cls) {   // 有截止日欄位的：有填截止日的幾筆（只算數字）
+                        for (String col : t.cols) {
+                            if (!col.toLowerCase(Locale.ROOT).contains("due")) continue;
+                            long has = -1;
+                            try (android.database.Cursor cu = db.rawQuery("SELECT COUNT(*) FROM " + AppDb.q(t.name) + " WHERE " + AppDb.q(col) + " IS NOT NULL AND " + AppDb.q(col) + " != 0", null)) { if (cu.moveToFirst()) has = cu.getLong(0); } catch (Exception ignored) { }
+                            sb.append("      ").append(col).append(" 有值 ").append(has).append(" 筆\n");
+                        }
+                    }
                 }
+                if (cls && shown == 0) {   // 表名都對不上：列出全部表名，讓我看該讀哪張
+                    List<String> names = new java.util.ArrayList<>();
+                    for (AppDb.Table t : ts) if (names.size() < 40) names.add(t.name);
+                    sb.append("    表名：").append(String.join(",", names)).append('\n');
+                }
+                if (cls) continue;
                 AppDb.Pick p = AppDb.pick(ts);
                 if (p.msg == null) sb.append("    猜不到訊息表\n");
                 else {

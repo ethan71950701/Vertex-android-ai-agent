@@ -171,4 +171,11 @@ public class MediaDbTest {
                 + "1765450000 20000 000000206674797069736f6d /x/chats/c/messages/125\n");
         assertTrue(d, d.contains("語音／文件 2 個") && d.contains("PDF") && d.contains("MP4") && d.contains("HEIC 0"));
     }
+
+    @Test public void classroomTableNames() {
+        assertTrue(Diag.classroomTable("coursework"));
+        assertTrue(Diag.classroomTable("stream_item"));
+        assertTrue(Diag.classroomTable("submission"));
+        assertFalse(Diag.classroomTable("android_metadata"));
+    }
 }
