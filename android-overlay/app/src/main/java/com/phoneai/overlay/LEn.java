@@ -2098,5 +2098,27 @@ final class LEn {
         m.put("已打開 Claude Duet 幫你送出。", "Opened Claude Duet and sent it.");
         m.put("字已經打進 Claude Duet，但找不到送出鍵，請在手機上按一下送出。", "The text is in Claude Duet, but the send button wasn't found. Tap send on the phone.");
         m.put("已用 Claude Duet 的通知回覆送出", "Sent with Claude Duet's notification reply");
+        m.put("已在背景送進 Claude Duet。", "Sent to Claude Duet in the background.");
+        m.put("截不到背景螢幕的畫面", "Couldn't capture the background screen");
+        m.put("按了送出鍵，但看不出有送出去（截圖存在「下載/vertex_duet_shot.png」）", "Tapped send, but couldn't see it go out (screenshot saved to Download/vertex_duet_shot.png)");
+        m.put("無障礙服務沒開", "Accessibility service is off");
+        m.put("你正開著 Claude Duet，先離開它再試", "Claude Duet is open; leave it and try again");
+        m.put("沒有自動找到送出鍵", "No send button found automatically");
+        m.put("畫面大小", "Screen size");
+        m.put("紅色十字＝會按的位置", "Red cross = where it will tap");
+        m.put("背景螢幕正在用，等一下再試", "The background screen is busy; try again shortly");
+        m.put("藍圈＝自動找到的送出鍵", "Blue circle = send button found automatically");
+        m.put("需要 root。", "Needs root.");
+        m.put("（Vertex 測試，不會送出）", "(Vertex test, won't be sent)");
+        m.put("，用的是你填的", ", using your setting");
+        m.put("，自動找的", ", found automatically");
+        m.put("Claude Duet 送出鍵位置", "Claude Duet send button position");
+        m.put("例如 650,1125（留空＝自動找）", "e.g. 650,1125 (empty = find automatically)");
+        m.put("手錶傳話：Claude Duet 送出鍵位置", "Watch relay: Claude Duet send button position");
+        m.put("格式要像 650,1125", "Use the form 650,1125");
+        m.put("檢查中…（約 10 秒）", "Checking… (about 10 s)");
+        m.put("看位置", "Show position");
+        m.put("背景螢幕上按這個位置送出（像素 x,y）。留空＝自動找右下角的送出鍵", "Tap this spot on the background screen to send (pixels x,y). Empty = find the send button at the bottom right");
+        m.put("背景螢幕大小是 720x1200。按「看位置」會在背景螢幕打開 Claude Duet、放一段測試文字（不會送出），截圖標出會按的位置。", "The background screen is 720x1200. \"Show position\" opens Claude Duet there with some test text (not sent) and marks where it will tap on a screenshot.");
     }
 }

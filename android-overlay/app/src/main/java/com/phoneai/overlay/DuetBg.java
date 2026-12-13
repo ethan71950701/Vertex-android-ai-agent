@@ -14,7 +14,7 @@ import java.util.Set;
 /**
  * 手錶傳話的主要做法：在 root 背景螢幕（虛擬螢幕，你的畫面不會動）上，用「分享文字」把手錶講的話送進 Claude Duet，
  * 按送出，再直接從那個畫面讀 Claude 的回覆。Claude Duet 開在前面時不會發通知，所以只靠通知抓不到回覆；這裡改成讀畫面。
- * 需要 root（建立背景螢幕）和 Vertex 的無障礙服務（讀寫背景螢幕上的畫面）。
+ * 需要 root（建立背景螢幕）。背景螢幕上 Claude Duet 的元件無障礙讀不到，所以那裡改看截圖（DuetOcr）；你正開著 Claude Duet 時才用無障礙。
  * 背景螢幕正被 AI 任務使用時不碰它，改走通知回覆。
  */
 final class DuetBg {
@@ -30,12 +30,13 @@ final class DuetBg {
         final String note;
         final Set<String> before;
         final String text;
+        boolean ocr;   // 背景螢幕：看截圖讀字（無障礙讀不到 Compose 畫面）
         Sent(boolean ok, String note, Set<String> before, String text) { this.ok = ok; this.note = note; this.before = before; this.text = text; }
     }
 
     /** 現在能不能用這個做法送（不會卡住太久；在背景執行緒呼叫）。背景螢幕正被 AI 任務用著時不碰它。 */
     static boolean usable(Context c) {
-        return RippleAccessibilityService.instance != null && Root.available() && !BgDisplay.active && !AgentLoop.busy() && display < 0;
+        return Root.available() && !BgDisplay.active && !AgentLoop.busy() && display < 0;
     }
 
     static volatile int display = -1;         // 這次在哪個螢幕上操作 Claude Duet（0 = 主螢幕）；-1 = 沒在用
@@ -63,6 +64,9 @@ final class DuetBg {
         display = vd;
         // 0x18000000 = NEW_TASK | MULTIPLE_TASK：開一個新的 Claude Duet，不要把主螢幕上那個拉過來
         Maintenance.suRun("am start --display " + vd + (front ? "" : " -f 0x18000000") + " -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT " + quote(text) + " -n " + comp);
+
+        if (vd > 0) return sendOcr(c, text, vd);
+        if (RippleAccessibilityService.instance == null) { finish(); return new Sent(false, L.t("無障礙服務沒開"), null, text); }
 
         String key = keyOf(text);
         AccessibilityNodeInfo root = null;
@@ -104,6 +108,97 @@ final class DuetBg {
         return new Sent(true, how + (where.isEmpty() ? "。" : "（" + where + "）。"), before, text);
     }
 
+    /**
+     * 背景螢幕的做法：看截圖。Claude Duet 在背景螢幕上的元件無障礙讀不到（空的），所以用截圖加文字辨識認分享卡片，
+     * 用固定座標（或自動找到的位置）按送出鍵，再看我們的話有沒有變成一則訊息。
+     */
+    static Sent sendOcr(Context c, String text, int vd) {
+        android.graphics.Bitmap b = null;
+        List<DuetOcr.Line> lines = new ArrayList<>();
+        boolean card = false;
+        for (int i = 0; i < 12 && !card; i++) {   // 最多等約 15 秒：App 打開、分享卡片出現
+            sleep(1000);
+            b = DuetOcr.shot(vd);
+            if (b == null) continue;
+            lines = DuetOcr.read(b);
+            card = anyMatches(DuetOcr.texts(lines), SHARE_LABEL) || DuetOcr.hasKey(lines, text);
+        }
+        if (b == null) { finish(); return new Sent(false, L.t("截不到背景螢幕的畫面"), null, text); }
+        if (!card) sleep(1500);   // 沒認出卡片也試著按（可能只是字沒認到），最後再確認
+        b = DuetOcr.shot(vd);
+        lines = DuetOcr.read(b);
+        Set<String> before = new HashSet<>();
+        for (DuetOcr.Line l : lines) before.add(DuetOcr.norm(l.text));
+        int keyBefore = DuetOcr.keyBottom(lines, text);   // 卡片裡我們那句話的位置（送出後它會跑到對話裡）
+        int[] p = DuetOcr.sendPoint(c, b);
+        DuetOcr.tap(vd, p);
+
+        boolean confirmed = false;
+        List<DuetOcr.Line> after = lines;
+        android.graphics.Bitmap ab = b;
+        for (int i = 0; i < 8 && !confirmed; i++) {   // 最多看約 12 秒
+            sleep(1200);
+            android.graphics.Bitmap nb = DuetOcr.shot(vd);
+            if (nb == null) continue;
+            ab = nb;
+            after = DuetOcr.read(nb);
+            boolean cardGone = !anyMatches(DuetOcr.texts(after), SHARE_LABEL);
+            int kb = DuetOcr.keyBottom(after, text);
+            confirmed = card ? cardGone : (kb >= 0 && kb != keyBefore);
+        }
+        if (!confirmed) {
+            DuetOcr.dump(ab, after, "ocr-not-confirmed card=" + card, p);
+            finish();
+            return new Sent(false, L.t("按了送出鍵，但看不出有送出去（截圖存在「下載/vertex_duet_shot.png」）"), null, text);
+        }
+        reading = true;
+        Sent s = new Sent(true, L.t("已在背景送進 Claude Duet。"), before, text);
+        s.ocr = true;
+        return s;
+    }
+
+    /** 看截圖等 Claude 寫完：我們那句話下面、輸入框上面，送出前沒有的字；連續幾次沒變就當作寫完。 */
+    static String awaitReplyOcr(Sent s) {
+        long until = System.currentTimeMillis() + REPLY_TIMEOUT_MS;
+        String last = "";
+        int stable = 0;
+        android.graphics.Bitmap lastShot = null;
+        List<DuetOcr.Line> lastLines = null;
+        while (System.currentTimeMillis() < until) {
+            sleep(2000);
+            android.graphics.Bitmap b = DuetOcr.shot(display);
+            if (b == null) continue;
+            List<DuetOcr.Line> lines = DuetOcr.read(b);
+            lastShot = b; lastLines = lines;
+            String reply = replyFromOcr(lines, s, b.getHeight());
+            if (!reply.isEmpty() && reply.equals(last)) {
+                if (++stable >= 3) return reply;   // 約 6 秒沒變
+            } else {
+                stable = 0;
+                last = reply;
+            }
+        }
+        if (last.isEmpty()) DuetOcr.dump(lastShot, lastLines, "ocr-no-reply", null);
+        return last.isEmpty() ? null : last + "\n" + L.t("（等太久，可能還沒寫完）");
+    }
+
+    static String replyFromOcr(List<DuetOcr.Line> lines, Sent s, int h) {
+        int from = DuetOcr.keyBottom(lines, s.text);
+        int to = DuetOcr.composerTop(lines, h);
+        int top = (int) (h * 0.07f);   // 上面的標題列
+        StringBuilder sb = new StringBuilder();
+        for (DuetOcr.Line l : lines) {
+            if (l.box.top <= from || l.box.top < top || l.box.bottom > to) continue;
+            String n = DuetOcr.norm(l.text);
+            if (n.isEmpty() || s.before.contains(n)) continue;   // 送出前就在畫面上的
+            if (l.text.matches(DuetOcr.CHROME)) continue;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(l.text);
+        }
+        String r = sb.toString().trim();
+        return r.length() > WatchRelay.MAX_REPLY ? r.substring(0, WatchRelay.MAX_REPLY) + "…" : r;
+    }
+
     /** Claude Duet 接收分享文字的畫面（套件/類別）；沒有回 null。 */
     static String shareComponent() {
         String out = Maintenance.suRun("cmd package query-activities --brief -a android.intent.action.SEND -t text/plain " + DUET + " 2>/dev/null");
@@ -125,6 +220,9 @@ final class DuetBg {
 
     /** 等 Claude 寫完回覆，回傳回覆文字；等不到回 null。結束後收掉背景螢幕。 */
     static String awaitReply(Sent s) {
+        if (s.ocr) {
+            try { return awaitReplyOcr(s); } finally { finish(); }
+        }
         try {
             long until = System.currentTimeMillis() + REPLY_TIMEOUT_MS;
             String last = "";

@@ -1434,7 +1434,7 @@ public class MainActivity extends Activity {
                 innerS.addView(slS, new LinearLayout.LayoutParams(-1, -2));
             }
             final boolean hasRoot = Root.knownRoot();   // 背景模式與無障礙自動修復都要 root：沒 root 就不顯示
-            final int n = hasRoot ? 12 : 7;
+            final int n = hasRoot ? 13 : 7;
             int k = 0;
             Ui.switchRow(this, g, k++, n, "sun", L.t("呼吸光暈"), L.t("任務執行中，螢幕四周顯示光暈"), cfg().getBoolean("glow_on", true),
                     (v, on) -> cfg().edit().putBoolean("glow_on", on).apply());
@@ -1472,6 +1472,7 @@ public class MainActivity extends Activity {
                     });
                 }).start();
             });
+            if (hasRoot) Ui.row(this, g, k++, n, "monitor", L.t("手錶傳話：Claude Duet 送出鍵位置"), L.t("背景螢幕上按這個位置送出（像素 x,y）。留空＝自動找右下角的送出鍵"), Ui.chevron(this), v -> chooseDuetSend());
             if (hasRoot) Ui.switchRow(this, g, k++, n, "shield", L.t("無障礙自動修復"), L.t("被系統關掉時用 root 重新打開（只動 Vertex 自己的）"), A11yGuard.enabled(this),
                     (v, on) -> cfg().edit().putBoolean("a11y_guard", on).apply());
             Ui.switchRow(this, g, k++, n, "flask", L.t("元件清單模式（省錢）"), L.t("不截圖，改給 AI 看元件清單，用 Haiku 選編號點擊（卡住升級 Sonnet）。會把畫面文字送給 AI；背景模式不適用"),
@@ -1504,6 +1505,56 @@ public class MainActivity extends Activity {
             Ui.row(this, g, 1, 2, "power", L.t("解除安裝"), L.t("還原設定、刪除 Key，最後移除本 App"), Ui.chevron(this), v -> Uninstaller.start(this));
         });
         return steps;
+    }
+
+    /** 手錶傳話：填 Claude Duet 送出鍵在背景螢幕上的位置；「看位置」會在背景螢幕開 Claude Duet 截圖並標出會按的地方。 */
+    private void chooseDuetSend() {
+        final android.widget.EditText et = new android.widget.EditText(this);
+        et.setHint(L.t("例如 650,1125（留空＝自動找）"));
+        et.setText(cfg().getString("duet_send_xy", ""));
+        et.setSingleLine(true);
+        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+        int pad = Ui.dp(this, 20);
+        box.setPadding(pad, pad / 2, pad, 0);
+        box.addView(et);
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle(L.t("Claude Duet 送出鍵位置"))
+                .setMessage(L.t("背景螢幕大小是 720x1200。按「看位置」會在背景螢幕打開 Claude Duet、放一段測試文字（不會送出），截圖標出會按的位置。"))
+                .setView(box)
+                .setPositiveButton(L.t("儲存"), (d, w) -> {
+                    String v = et.getText().toString().trim();
+                    if (!v.isEmpty() && DuetOcr.parseXy(v) == null) { android.widget.Toast.makeText(this, L.t("格式要像 650,1125"), android.widget.Toast.LENGTH_SHORT).show(); return; }
+                    cfg().edit().putString("duet_send_xy", v).apply();
+                })
+                .setNeutralButton(L.t("看位置"), (d, w) -> {
+                    String v = et.getText().toString().trim();
+                    if (v.isEmpty() || DuetOcr.parseXy(v) != null) cfg().edit().putString("duet_send_xy", v).apply();
+                    android.widget.Toast.makeText(this, L.t("檢查中…（約 10 秒）"), android.widget.Toast.LENGTH_SHORT).show();
+                    new Thread(() -> {
+                        String r = DuetOcr.preview(this);
+                        final android.graphics.Bitmap shot = DuetOcr.lastPreview;
+                        runOnUiThread(() -> {
+                            com.google.android.material.dialog.MaterialAlertDialogBuilder b = new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(L.t("Claude Duet 送出鍵位置")).setPositiveButton(L.t("知道了"), null);
+                            if (shot == null) b.setMessage(r);
+                            else {
+                                android.widget.LinearLayout col = new android.widget.LinearLayout(this);
+                                col.setOrientation(android.widget.LinearLayout.VERTICAL);
+                                col.setPadding(pad, pad / 2, pad, 0);
+                                col.addView(Ui.body(this, r));
+                                android.widget.ImageView iv = new android.widget.ImageView(this);
+                                iv.setImageBitmap(shot);
+                                iv.setAdjustViewBounds(true);
+                                col.addView(iv, new android.widget.LinearLayout.LayoutParams(Ui.dp(this, 220), -2));
+                                android.widget.ScrollView sv = new android.widget.ScrollView(this);
+                                sv.addView(col);
+                                b.setView(sv);
+                            }
+                            b.show();
+                        });
+                    }).start();
+                })
+                .setNegativeButton(L.t("取消"), null)
+                .show();
     }
 
     private void buildSettings() { for (Runnable r : settingsSteps()) r.run(); }
