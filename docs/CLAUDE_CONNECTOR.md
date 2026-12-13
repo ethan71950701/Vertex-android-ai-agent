@@ -18,6 +18,7 @@ Vertex 的 ConnectorServer（只聽本機）→ RemoteControl → McpServerCore�
 - App 不碰 HTTPS 憑證，也不開對外的埠：只聽 127.0.0.1，外面只能經過使用者自己開的通道進來。
 - 工具、參數檢查、確認框、通知、紀錄都沿用 `RemoteControl`（對方編號 `RemoteControl.CONNECTOR`，名稱「Claude（連接器）」）。
 - `tools/call` 用 SSE 回應：先回標頭、每 15 秒送一行 `: keepalive`，做完再送結果。確認框最多等 2 分鐘、`run_task` 可能好幾分鐘，Cloudflare 對「100 秒沒回標頭」會直接斷線（524）。
+- 例外：Cloudflare 快速通道（`*.trycloudflare.com`）官方說明不支援 SSE，所以從這種網址來的請求一律回普通 JSON。代價是超過 100 秒的工具呼叫（例如確認框放著不按、很長的 `run_task`）會被斷線；一般讀畫面、點擊都很快，不受影響。
 
 ## 驗證（為什麼要 OAuth）
 網址是公開的，任何人知道就能連；能點螢幕、能叫整個任務的端點不能沒有驗證。Claude 自訂連接器支援的方式：OAuth（DCR／CIMD）、固定標頭（Beta，只給部分組織的擁有者）、不驗證。所以用 OAuth：
@@ -44,7 +45,7 @@ Vertex 的 ConnectorServer（只聽本機）→ RemoteControl → McpServerCore�
 ## 通道怎麼選
 | 方式 | 網址 | 備註 |
 |---|---|---|
-| Cloudflare 快速通道 | 每次重開都換（`*.trycloudflare.com`） | 免帳號，Termux `pkg install cloudflared` 就有，最適合先測。換網址就要在 Claude 重新加連接器 |
+| Cloudflare 快速通道 | 每次重開都換（`*.trycloudflare.com`） | 免帳號，Termux `pkg install cloudflared` 就有，最適合先測。換網址就要在 Claude 重新加連接器；不支援 SSE（見上），沒有穩定性保證 |
 | Cloudflare 具名通道 | 固定 | 要一個放在 Cloudflare 的網域（要買） |
 | ngrok | 固定（免費送一個網域） | Termux 沒有套件，要自己下載 arm64 版；免費版用瀏覽器開授權頁時會先跳一頁警告，按「Visit Site」 |
 | Tailscale Funnel | 固定 | Android 版 Tailscale App 不確定能不能開 Funnel；一般的 Tailscale 網址 Claude 連不到（雲端不在你的網路裡） |
@@ -56,6 +57,8 @@ Vertex 的 ConnectorServer（只聽本機）→ RemoteControl → McpServerCore�
 4. 按連線 → 開出授權頁 → 手機通知有 6 位數驗證碼 → 輸入 → 允許。
 
 ## 限制
+- `cloudflared` 印出 `quick tunnel provisioning failed with status 429` 表示 Cloudflare 這次沒發網址（被限流），不是手機的問題：等幾分鐘再試、換 Wi-Fi／行動網路，或改用 ngrok。`~/.cloudflared/` 裡有 `config.yml`／`config.yaml` 時快速通道也不能用，先改名。
+- 網址要用 `cloudflared` 印的 `https://….trycloudflare.com` 那一行；同一段訊息裡的 `cloudflare.com` 條款、說明連結不是通道網址。
 - Termux 和 cloudflared 要一直開著；手機休眠可能被系統殺掉（可以先 `termux-wake-lock`）。
 - 手機重開機後要打開 Vertex 一次，本機伺服器才會再開（跟電腦版遠端操作一樣）。
 - 手機正在自動操作時，遠端動作回「忙碌」（共用 `AgentLoop.GATE`）。

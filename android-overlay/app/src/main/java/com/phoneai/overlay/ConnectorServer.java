@@ -260,6 +260,17 @@ final class ConnectorServer {
     }
 
     /** 公開網址：通道送來的 Host（只收主機名稱與埠）；本機測試用 http，其他一律 https。 */
+    /** Cloudflare 快速通道（trycloudflare.com）不支援 SSE：那裡一律回普通 JSON（超過 100 秒的工具呼叫會被斷線，但一般操作都很快）。 */
+    static boolean sseOk(String base) {
+        if (base == null) return true;
+        String h = base.toLowerCase(Locale.ROOT);
+        int s = h.indexOf("://");
+        if (s >= 0) h = h.substring(s + 3);
+        int c = h.indexOf(':');
+        if (c >= 0) h = h.substring(0, c);
+        return !(h.equals("trycloudflare.com") || h.endsWith(".trycloudflare.com"));
+    }
+
     static String baseUrl(String hostHeader) {
         if (hostHeader == null) return null;
         String h = hostHeader.trim().toLowerCase(Locale.ROOT);
@@ -359,7 +370,8 @@ final class ConnectorServer {
             return;
         }
         String accept = r.header("accept");
-        boolean sse = accept != null && accept.contains("text/event-stream") && "tools/call".equals(msg.optString("method"));
+        boolean sse = accept != null && accept.contains("text/event-stream") && "tools/call".equals(msg.optString("method"))
+                && sseOk(base);
         if (!sse) {
             String resp = host.mcp(body);
             send(out, 200, "application/json", resp == null || resp.isEmpty() ? McpServerCore.error(msg.opt("id"), -32603, "no response") : resp, null);

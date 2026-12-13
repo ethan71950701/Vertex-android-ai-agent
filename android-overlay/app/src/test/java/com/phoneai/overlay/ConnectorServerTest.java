@@ -21,8 +21,7 @@ import org.junit.Before;
 import org.junit.Test;
 
 public class ConnectorServerTest {
-    static final String HOST = "abc-def.trycloudflare.com";
-    static final String BASE = "https://" + HOST;
+    private String host = "abc-def.ngrok-free.app";   // 有些測試換成 Cloudflare 快速通道
     static final String CB = "https://claude.ai/api/mcp/auth_callback";
     static final String VERIFIER = "verifier-0123456789-abcdefghijklmnopqrstuvwxyz-ABCDEFG";
 
@@ -68,7 +67,7 @@ public class ConnectorServerTest {
         try (Socket s = new Socket("127.0.0.1", port)) {
             s.setSoTimeout(10_000);
             byte[] b = body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8);
-            StringBuilder h = new StringBuilder(method + " " + path + " HTTP/1.1\r\nHost: " + HOST + "\r\n");
+            StringBuilder h = new StringBuilder(method + " " + path + " HTTP/1.1\r\nHost: " + host + "\r\n");
             if (contentType != null) h.append("Content-Type: ").append(contentType).append("\r\n");
             if (body != null) h.append("Content-Length: ").append(b.length).append("\r\n");
             for (String e : extra) h.append(e).append("\r\n");
@@ -142,11 +141,11 @@ public class ConnectorServerTest {
     @Test public void discoveryWorksWithoutToken() throws Exception {
         Resp r = http("POST", "/mcp", "application/json", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}");
         assertEquals(401, r.status);
-        assertTrue(r.headers.get("www-authenticate").contains("resource_metadata=\"" + BASE + "/.well-known/oauth-protected-resource/mcp\""));
+        assertTrue(r.headers.get("www-authenticate").contains("resource_metadata=\"" + "https://" + host + "/.well-known/oauth-protected-resource/mcp\""));
         JSONObject prm = new JSONObject(http("GET", "/.well-known/oauth-protected-resource/mcp", null, null).body);
-        assertEquals(BASE + "/mcp", prm.getString("resource"));
+        assertEquals("https://" + host + "/mcp", prm.getString("resource"));
         JSONObject as = new JSONObject(http("GET", "/.well-known/oauth-authorization-server", null, null).body);
-        assertEquals(BASE + "/register", as.getString("registration_endpoint"));
+        assertEquals("https://" + host + "/register", as.getString("registration_endpoint"));
         Resp bogus = http("POST", "/mcp", "application/json", "{}", "Authorization: Bearer nope");
         assertEquals(401, bogus.status);
         assertTrue(bogus.headers.get("www-authenticate").contains("invalid_token"));
@@ -183,6 +182,27 @@ public class ConnectorServerTest {
         assertEquals(405, http("GET", "/mcp", null, null, bearer).status);
         assertEquals(403, http("POST", "/mcp", "application/json", "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"ping\"}", bearer, "Origin: https://evil.example").status);
         assertEquals(400, http("POST", "/mcp", "application/json", "[{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"ping\"}]", bearer).status);
+    }
+
+    @Test public void quickTunnelGetsPlainJson() throws Exception {
+        host = "abc-def.trycloudflare.com";   // 快速通道不支援 SSE：工具呼叫也要回普通 JSON
+        String at = connect().getString("access_token");
+        toolDelayMs = 350;
+        Resp call = http("POST", "/mcp", "application/json",
+                "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"screen_read\",\"arguments\":{}}}",
+                "Authorization: Bearer " + at, "Accept: application/json, text/event-stream");
+        assertEquals(200, call.status);
+        assertTrue(call.headers.get("content-type").startsWith("application/json"));
+        JSONObject res = new JSONObject(call.body).getJSONObject("result");
+        assertEquals("conn did screen_read", res.getJSONArray("content").getJSONObject(0).getString("text"));
+    }
+
+    @Test public void sseOnlyOffQuickTunnels() {
+        assertFalse(ConnectorServer.sseOk("https://abc-def.trycloudflare.com"));
+        assertFalse(ConnectorServer.sseOk("https://ABC.trycloudflare.com:443"));
+        assertTrue(ConnectorServer.sseOk("https://phone.example.com"));
+        assertTrue(ConnectorServer.sseOk("https://x.ngrok-free.app"));
+        assertTrue(ConnectorServer.sseOk("https://nottrycloudflare.com"));
     }
 
     @Test public void refreshThroughHttp() throws Exception {
