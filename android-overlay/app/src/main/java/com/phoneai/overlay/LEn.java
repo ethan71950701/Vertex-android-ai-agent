@@ -2069,5 +2069,16 @@ final class LEn {
         m.put("連接器：沒在執行", "Connector: not running");
         m.put("連接器：關閉", "Connector: off");
         m.put("Claude（連接器）", "Claude (connector)");
+        m.put("送出時出錯：", "Error while sending: ");
+        m.put("沒有收到文字。", "No text received.");
+        m.put("這支手機沒有裝 Claude Duet。", "Claude Duet isn't installed on this phone.");
+        m.put("Claude Duet 現在沒有可以回覆的通知，而 Vertex 的無障礙服務沒開，所以沒辦法打開 App 幫你打字。", "Claude Duet has no notification to reply to, and Vertex's accessibility service is off, so it can't open the app and type for you.");
+        m.put("手機鎖著，而且 Claude Duet 沒有可以回覆的通知，所以送不出去。解鎖手機後再講一次。", "The phone is locked and Claude Duet has no notification to reply to, so it couldn't send. Unlock the phone and try again.");
+        m.put("打不開 Claude Duet。", "Couldn't open Claude Duet.");
+        m.put("Claude Duet 沒有跑到前景，沒送出。", "Claude Duet didn't come to the front, so nothing was sent.");
+        m.put("找不到 Claude Duet 的輸入框，沒送出。", "Couldn't find Claude Duet's message box, so nothing was sent.");
+        m.put("已打開 Claude Duet 幫你送出。", "Opened Claude Duet and sent it.");
+        m.put("字已經打進 Claude Duet，但找不到送出鍵，請在手機上按一下送出。", "The text is in Claude Duet, but the send button wasn't found. Tap send on the phone.");
+        m.put("已用 Claude Duet 的通知回覆送出", "Sent with Claude Duet's notification reply");
     }
 }

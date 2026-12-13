@@ -1,0 +1,46 @@
+plugins {
+    id "com.android.application"
+}
+
+// 「Vertex 手錶」：裝在 Galaxy Watch（Wear OS）上的小 App。長按 Home 鍵（選成預設數位助理後）或點圖示就開始聽你講話，
+// 文字用 Data Layer 傳給手機上的 Vertex，Vertex 再送進 Claude Duet；Claude 的回覆傳回來顯示在手錶上。
+// 套件名稱一定要跟手機的 Vertex 一樣（com.phoneai.overlay），簽名也要同一把，Data Layer 才會把兩邊當成同一個 App 互通。
+android {
+    namespace "com.phoneai.overlay.wear"
+    compileSdk 36
+
+    signingConfigs {
+        release {
+            def ks = System.getenv("KEYSTORE_FILE")
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig System.getenv("KEYSTORE_FILE") ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    defaultConfig {
+        applicationId "com.phoneai.overlay"
+        minSdk 33          // Wear OS 4 以上（Galaxy Watch 7 出廠就是 Wear OS 5）
+        targetSdk 34
+        def runNo = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger() + 1000
+        versionCode runNo
+        versionName "1.0." + runNo
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "com.google.android.gms:play-services-wearable:19.0.0"
+    implementation "androidx.wear:wear-input:1.1.0"   // 沒有語音辨識時，改用系統的輸入畫面（鍵盤／語音）
+}
