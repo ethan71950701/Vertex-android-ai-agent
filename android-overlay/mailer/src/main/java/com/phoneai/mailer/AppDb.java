@@ -198,7 +198,7 @@ final class AppDb {
      * 回傳複本路徑（失敗 null）。
      */
     static File copy(Context c, String pkg, String srcPath) {
-        if (!Media.safeArg(srcPath) || !srcPath.startsWith("/data/data/" + pkg + "/databases/")) return null;
+        if (!Media.safeArg(srcPath) || !srcPath.startsWith("/data/data/" + pkg + "/") || srcPath.contains("..")) return null;
         File dir = copyDir(c, pkg);
         dir.mkdirs();
         String base = srcPath.substring(srcPath.lastIndexOf('/') + 1);
@@ -210,6 +210,23 @@ final class AppDb {
         String cmd = "for s in '' -wal -shm; do [ -f '" + srcPath + "'$s ] && cp '" + srcPath + "'$s '" + d + "/" + base + "'$s && chown " + uid + ":" + uid + " '" + d + "/" + base + "'$s && chmod 600 '" + d + "/" + base + "'$s; done; restorecon -R '" + d + "' 2>/dev/null; true";
         Media.su(cmd, 60, 1 << 16);
         return dst.length() > 0 ? dst : null;
+    }
+
+    /** 用 root 找 App 資料夾裡 databases 以外的 SQLite 檔（看檔頭），略過快取。 */
+    static List<Media.Hit> otherDbs(String pkg) {
+        String d = "/data/data/" + pkg;
+        String cmd = "[ -d '" + d + "' ] && find '" + d + "' -type f -size +8k ! -path '*/databases/*' ! -path '*/cache/*' 2>/dev/null | head -n 4000 | while IFS= read -r f; do "
+                + "[ \"$(head -c 15 \"$f\" 2>/dev/null)\" = 'SQLite format 3' ] && stat -c '%Y %s %n' \"$f\"; done; true";
+        byte[] out = Media.su(cmd, 40, 1 << 20);
+        return Media.parseHits(out == null ? null : new String(out, java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /** 找一張表的時間欄：先用常見名字，再找名字裡有 time／ts 的整數欄。 */
+    static String timeCol(Table t) {
+        String[] pref = {"timestamp_ms", "timestamp", "server_timestamp_ms", "timestamp_precise", "sent_ts", "created_time", "created_at", "last_activity_time", "time", "ts"};
+        for (String p : pref) for (String c : t.cols) if (c.equalsIgnoreCase(p)) return c;
+        for (String c : t.cols) { String l = c.toLowerCase(java.util.Locale.ROOT); if (l.contains("time") || l.endsWith("_ts")) return c; }
+        return null;
     }
 
     static List<Table> tables(SQLiteDatabase db) {

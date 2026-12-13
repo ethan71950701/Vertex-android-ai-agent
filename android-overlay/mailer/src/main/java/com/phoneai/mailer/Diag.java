@@ -130,6 +130,12 @@ final class Diag {
                 sb.append(dbs(c, pkg));
                 sb.append('\n');
             }
+            sb.append("== IG：databases 以外的 SQLite 檔與訊息表（只列表名、筆數、時間）==\n");
+            sb.append(igHunt(c));
+            sb.append('\n');
+            sb.append("== LINE 搜尋索引（只算數字，不含內容）==\n");
+            sb.append(lineFts(c));
+            sb.append('\n');
             sb.append("== Classroom 資料庫（只列表名、欄位名、筆數）==\n");
             sb.append(dbs(c, CLASSROOM));
             sb.append('\n');
@@ -241,6 +247,158 @@ final class Diag {
 
     private static long parseLong(String s) { try { return Long.parseLong(s); } catch (Exception e) { return 0; } }
 
+    /** 一個欄位值的形狀（不含內容）：JSON 列鍵名；不是 JSON 的寫型別、長度和開頭幾個位元組的十六進位。 */
+    static String valueShape(android.database.Cursor cu, int i) {
+        int type = cu.getType(i);
+        if (type == android.database.Cursor.FIELD_TYPE_BLOB) {
+            byte[] b = cu.getBlob(i);
+            return "是二進位資料，長度 " + b.length + "，開頭 " + hex(b, 6);
+        }
+        String v = cu.getString(i);
+        if (v == null) return "是空的";
+        String t = v.trim();
+        if (t.startsWith("{")) return "是 JSON，長度 " + v.length() + "，欄位名：" + AppDb.jsonShape(t);
+        return "不是 JSON，長度 " + v.length() + "，開頭 " + hex(v.getBytes(StandardCharsets.UTF_8), 6);
+    }
+
+    static String hex(byte[] b, int n) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < Math.min(n, b.length); i++) sb.append(String.format(Locale.ROOT, "%02x", b[i] & 0xff));
+        return sb.toString();
+    }
+
+    /** 一張表某個時間欄的最大值，轉成台灣時間的月日時分。 */
+    static String newest(SQLiteDatabase db, String table, String col) {
+        if (col == null) return "沒有時間欄";
+        try (android.database.Cursor cu = db.rawQuery("SELECT MAX(" + AppDb.q(col) + ") FROM " + AppDb.q(table), null)) {
+            if (cu.moveToFirst() && !cu.isNull(0)) return fmt(AppDb.toMs(cu.getLong(0)));
+        } catch (Exception ignored) { }
+        return "讀不到";
+    }
+
+    static String fmt(long ms) {
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("MM/dd HH:mm", Locale.ROOT);
+        f.setTimeZone(java.util.TimeZone.getTimeZone("Asia/Taipei"));
+        return f.format(new java.util.Date(ms));
+    }
+
+    /** 一張表最近 24 小時的筆數（依時間欄的單位換算門檻）；沒有時間欄回 -1。 */
+    static long recent(SQLiteDatabase db, String table, String col, long sinceMs) {
+        if (col == null) return -1;
+        try (android.database.Cursor mx = db.rawQuery("SELECT MAX(" + AppDb.q(col) + ") FROM " + AppDb.q(table), null)) {
+            if (!mx.moveToFirst() || mx.isNull(0)) return 0;
+            long since = AppDb.fromMs(sinceMs, mx.getLong(0));
+            try (android.database.Cursor cu = db.rawQuery("SELECT COUNT(*) FROM " + AppDb.q(table) + " WHERE " + AppDb.q(col) + " >= " + since, null)) {
+                if (cu.moveToFirst()) return cu.getLong(0);
+            }
+        } catch (Exception ignored) { }
+        return -1;
+    }
+
+    /** IG 可能把新訊息放在 direct.db 以外：看 databases 裡其他檔、和 databases 以外的 SQLite 檔，只列像訊息的表。 */
+    static String igHunt(Context c) {
+        StringBuilder sb = new StringBuilder();
+        List<Media.Hit> list = new java.util.ArrayList<>();
+        for (Media.Hit h : AppDb.listDbs(Media.IG)) {
+            String n = h.path.substring(h.path.lastIndexOf('/') + 1);
+            if (n.endsWith("-wal") || n.endsWith("-shm") || n.endsWith("-journal") || n.equals("direct.db") || h.size < 8 * 1024) continue;
+            list.add(h);
+        }
+        List<Media.Hit> other = AppDb.otherDbs(Media.IG);
+        if (other.isEmpty()) sb.append("  databases 以外沒找到 SQLite 檔\n");
+        for (Media.Hit h : other) {
+            sb.append("  另外的檔：").append(h.path.substring(("/data/data/" + Media.IG + "/").length())).append(" ").append(h.size / 1024).append("KB，改過 ").append(fmt(h.mtime * 1000L)).append('\n');
+            list.add(h);
+        }
+        long since = System.currentTimeMillis() - 24 * 3_600_000L;
+        int opened = 0;
+        for (Media.Hit h : list) {
+            if (h.size > 200L * 1024 * 1024 || opened >= 40) continue;
+            String n = h.path.substring(h.path.lastIndexOf('/') + 1);
+            File f = AppDb.copy(c, Media.IG, h.path);
+            if (f == null) { sb.append("  ").append(n).append("：複製失敗\n"); continue; }
+            opened++;
+            try (SQLiteDatabase db = SQLiteDatabase.openDatabase(f.getAbsolutePath(), null, SQLiteDatabase.OPEN_READWRITE)) {
+                StringBuilder one = new StringBuilder();
+                for (AppDb.Table t : AppDb.tables(db)) {
+                    String tn = t.name.toLowerCase(Locale.ROOT);
+                    boolean textCol = false;
+                    for (String col : t.cols) { String l = col.toLowerCase(Locale.ROOT); if (l.equals("text") || l.equals("body") || l.contains("message_text") || l.equals("content")) textCol = true; }
+                    if (!(tn.contains("message") || tn.contains("thread") || tn.contains("msg") || textCol)) continue;
+                    long cnt = -1;
+                    try (android.database.Cursor cu = db.rawQuery("SELECT COUNT(*) FROM " + AppDb.q(t.name), null)) { if (cu.moveToFirst()) cnt = cu.getLong(0); } catch (Exception ignored) { }
+                    String tc = AppDb.timeCol(t);
+                    String cols = String.join(",", t.cols);
+                    if (cols.length() > 300) cols = cols.substring(0, 300) + "…";
+                    one.append("    ").append(t.name).append("（").append(cnt).append(" 筆");
+                    if (tc != null && cnt > 0) one.append("，").append(tc).append(" 最新 ").append(newest(db, t.name, tc)).append("，24 小時內 ").append(recent(db, t.name, tc, since)).append(" 筆");
+                    one.append("）：").append(cols).append('\n');
+                }
+                if (one.length() > 0) sb.append("  ").append(n).append("：\n").append(one);
+            } catch (Exception e) {
+                sb.append("  ").append(n).append("：打不開（").append(e.getClass().getSimpleName()).append("），可能加密\n");
+            } finally {
+                for (String suf : new String[]{"", "-wal", "-shm", "-journal"}) new File(f.getParentFile(), f.getName() + suf).delete();
+            }
+        }
+        return sb.toString();
+    }
+
+    /** LINE 的全文搜尋索引：有幾則、對得到哪個聊天與時間、最近 24 小時幾則。只算數字。 */
+    static String lineFts(Context c) {
+        String base = "/data/data/" + Media.LINE + "/databases/";
+        File fts = AppDb.copy(c, Media.LINE, base + "unencrypted_test_full_text_search_message.db");
+        if (fts == null) return "  搜尋索引複製失敗或不存在\n";
+        File nl = AppDb.copy(c, Media.LINE, base + "naver_line");
+        StringBuilder sb = new StringBuilder();
+        try (SQLiteDatabase db = SQLiteDatabase.openDatabase(fts.getAbsolutePath(), null, SQLiteDatabase.OPEN_READWRITE)) {
+            long total = 0, nonEmpty = 0, cjk = 0, lenSum = 0;
+            try (android.database.Cursor cu = db.rawQuery("SELECT c0formatted_message FROM fts_message_content", null)) {
+                while (cu.moveToNext()) {
+                    total++;
+                    String v = cu.isNull(0) ? "" : cu.getType(0) == android.database.Cursor.FIELD_TYPE_BLOB ? "" : cu.getString(0);
+                    if (v == null || v.isEmpty()) continue;
+                    nonEmpty++;
+                    lenSum += v.length();
+                    for (int i = 0; i < v.length(); i++) { char ch = v.charAt(i); if (ch >= 0x4e00 && ch <= 0x9fff) { cjk++; break; } }
+                }
+            }
+            sb.append("  索引共 ").append(total).append(" 則，有文字 ").append(nonEmpty).append(" 則，含中文 ").append(cjk).append(" 則，平均長度 ").append(nonEmpty == 0 ? 0 : lenSum / nonEmpty).append(" 字\n");
+            long rel = scalar(db, "SELECT COUNT(*) FROM message_chat_relation");
+            long relChats = scalar(db, "SELECT COUNT(DISTINCT chat_id) FROM message_chat_relation");
+            long docMatch = scalar(db, "SELECT COUNT(*) FROM fts_message_content f JOIN message_chat_relation r ON r.message_id = f.docid");
+            sb.append("  對應表 ").append(rel).append(" 筆、").append(relChats).append(" 個聊天；索引編號對得到對應表 ").append(docMatch).append(" 則\n");
+            if (nl == null) { sb.append("  naver_line 複製失敗，對不到時間\n"); return sb.toString(); }
+            db.execSQL("ATTACH DATABASE '" + nl.getAbsolutePath().replace("'", "") + "' AS nl");
+            long byId = scalar(db, "SELECT COUNT(*) FROM message_chat_relation r JOIN nl.chat_history h ON h.id = r.message_id");
+            long byServer = scalar(db, "SELECT COUNT(*) FROM message_chat_relation r JOIN nl.chat_history h ON h.server_id = r.message_id");
+            String key = byServer > byId ? "server_id" : "id";
+            sb.append("  對得到訊息紀錄：用 id ").append(byId).append(" 則、用 server_id ").append(byServer).append(" 則\n");
+            String join = " FROM message_chat_relation r JOIN nl.chat_history h ON h." + key + " = r.message_id";
+            long maxT = scalar(db, "SELECT MAX(h.created_time)" + join);
+            if (maxT > 0) {
+                long since = AppDb.fromMs(System.currentTimeMillis() - 24 * 3_600_000L, maxT);
+                sb.append("  索引最新一則 ").append(fmt(AppDb.toMs(maxT))).append("，24 小時內 ").append(scalar(db, "SELECT COUNT(*)" + join + " AND h.created_time >= " + since)).append(" 則\n");
+            }
+            sb.append("  其中訊息紀錄本身沒文字（只有索引有）：").append(scalar(db, "SELECT COUNT(*)" + join + " AND (h.content IS NULL OR h.content = '')")).append(" 則\n");
+            sb.append("  聊天對得到名字：").append(scalar(db, "SELECT COUNT(DISTINCT r.chat_id) FROM message_chat_relation r JOIN nl.chat c ON c.chat_id = r.chat_id WHERE c.chat_name IS NOT NULL AND c.chat_name != ''"))
+                    .append(" 個；有發話人 ID 的：").append(scalar(db, "SELECT COUNT(*)" + join + " AND h.from_mid IS NOT NULL AND h.from_mid != ''")).append(" 則\n");
+        } catch (Exception e) {
+            sb.append("  打不開（").append(e.getClass().getSimpleName()).append("：").append(cut(String.valueOf(e.getMessage()))).append("）\n");
+        } finally {
+            for (File f : new File[]{fts, nl}) {
+                if (f == null) continue;
+                for (String suf : new String[]{"", "-wal", "-shm", "-journal"}) new File(f.getParentFile(), f.getName() + suf).delete();
+            }
+        }
+        return sb.toString();
+    }
+
+    static long scalar(SQLiteDatabase db, String sql) {
+        try (android.database.Cursor cu = db.rawQuery(sql, null)) { if (cu.moveToFirst() && !cu.isNull(0)) return cu.getLong(0); } catch (Exception ignored) { }
+        return -1;
+    }
+
     /** 每個資料庫：大小、表名與欄位、筆數、猜到的訊息表與最近 24 小時的訊息數（不含內容）。 */
     static String dbs(Context c, String pkg) {
         StringBuilder sb = new StringBuilder();
@@ -254,7 +412,7 @@ final class Diag {
             String n = h.path.substring(h.path.lastIndexOf('/') + 1);
             if (n.endsWith("-wal") || n.endsWith("-shm") || n.endsWith("-journal") || h.size > 300L * 1024 * 1024) continue;
             boolean cls = CLASSROOM.equals(pkg);
-            if (!cls && !(n.contains("direct") || n.contains("msys") || n.contains("message") || n.contains("thread") || n.contains("naver_line") || n.contains("chat"))) continue;
+            if (!cls && !(n.contains("direct") || n.contains("msys") || n.contains("message") || n.contains("thread") || n.contains("naver_line") || n.contains("chat") || n.equals("contact") || n.equals("buddy"))) continue;
             File f = AppDb.copy(c, pkg, h.path);
             if (f == null) { sb.append("  ").append(n).append("：複製失敗\n"); continue; }
             try (SQLiteDatabase db = SQLiteDatabase.openDatabase(f.getAbsolutePath(), null, SQLiteDatabase.OPEN_READWRITE)) {
@@ -294,13 +452,15 @@ final class Diag {
                             .append("；聯絡人表 ").append(p.contacts == null ? "無" : p.contacts.name)
                             .append("；對話表 ").append(p.threads == null ? "無" : p.threads.name)
                             .append("）最近 24 小時 ").append(rows.size()).append(" 則有文字\n");
+                    sb.append("    最新一則：").append(newest(db, p.msg.name, p.time)).append('\n');
                     // IG：只列 JSON 的欄位名（不含內容），用來確認發話人和群組名稱放在哪
                     String[][] js = {{p.msg.name, p.msgJson}, {p.threads == null ? null : p.threads.name, p.tInfo}};
                     for (String[] j : js) {
                         if (j[0] == null || j[1] == null) continue;
-                        try (android.database.Cursor cu = db.rawQuery("SELECT " + AppDb.q(j[1]) + " FROM " + AppDb.q(j[0]) + " WHERE " + AppDb.q(j[1]) + " IS NOT NULL ORDER BY rowid DESC LIMIT 1", null)) {
-                            if (cu.moveToFirst()) sb.append("    ").append(j[0]).append(".").append(j[1]).append(" 欄位名：").append(AppDb.jsonShape(cu.getString(0))).append('\n');
-                        } catch (Exception ignored) { }
+                        try (android.database.Cursor cu = db.rawQuery("SELECT " + AppDb.q(j[1]) + " FROM " + AppDb.q(j[0]) + " WHERE length(" + AppDb.q(j[1]) + ") > 2 ORDER BY rowid DESC LIMIT 1", null)) {
+                            if (cu.moveToFirst()) sb.append("    ").append(j[0]).append(".").append(j[1]).append(" ").append(valueShape(cu, 0)).append('\n');
+                            else sb.append("    ").append(j[0]).append(".").append(j[1]).append(" 都是空的\n");
+                        } catch (Exception e) { sb.append("    ").append(j[0]).append(".").append(j[1]).append(" 讀不到（").append(e.getClass().getSimpleName()).append("）\n"); }
                     }
                     long me = rows.stream().filter(x -> x.me).count();
                     long named = rows.stream().filter(x -> !x.me && !x.sender.isEmpty() && !x.sender.startsWith("ID…")).count();

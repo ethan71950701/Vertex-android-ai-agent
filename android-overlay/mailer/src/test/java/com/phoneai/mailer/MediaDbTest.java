@@ -178,4 +178,15 @@ public class MediaDbTest {
         assertTrue(Diag.classroomTable("submission"));
         assertFalse(Diag.classroomTable("android_metadata"));
     }
+
+    @Test
+    public void findsTimeColumnAndFormatsShapes() {
+        AppDb.Table t = new AppDb.Table("messages", java.util.Arrays.asList("_id", "text", "timestamp_ms", "thread_key"));
+        assertEquals("timestamp_ms", AppDb.timeCol(t));
+        AppDb.Table u = new AppDb.Table("x", java.util.Arrays.asList("a", "sent_time_us"));
+        assertEquals("sent_time_us", AppDb.timeCol(u));
+        assertNull(AppDb.timeCol(new AppDb.Table("y", java.util.Arrays.asList("a", "b"))));
+        assertEquals("0aff10", Diag.hex(new byte[]{0x0a, (byte) 0xff, 0x10}, 6));
+        assertEquals("12/13 09:26", Diag.fmt(1797125160000L));
+    }
 }
