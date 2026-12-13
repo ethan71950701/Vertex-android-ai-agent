@@ -66,7 +66,10 @@ final class DuetBg {
         // 0x18000000 = NEW_TASK | MULTIPLE_TASK：開一個新的 Claude Duet，不要把主螢幕上那個拉過來
         Maintenance.suRun("am start --display " + vd + (front ? "" : " -f 0x18000000") + " -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT " + quote(text) + " -n " + comp);
 
-        if (vd > 0) return sendOcr(c, text, vd);
+        if (vd > 0) {
+            wakeIfAsleep(c, vd);
+            return sendOcr(c, text, vd);
+        }
         // 你正開著 Claude Duet：主螢幕的元件一樣讀不到、座標也跟背景螢幕不同，亂按可能按錯。
         // 只把字放成輸入框上方的分享卡片，由你自己按送出（你本來就在看這個畫面）
         Sent f = new Sent(true, L.t("你正開著 Claude Duet，字已經放在輸入框上方，按送出就好。"), null, text);
@@ -259,8 +262,41 @@ final class DuetBg {
     }
 
     /** 收尾：用的是背景螢幕就收掉（上面的 Claude Duet 一起消失）；主螢幕的不動。 */
+    static volatile boolean woke;   // 這次是我們把睡著的手機叫醒的：做完要讓它睡回去
+
+    /**
+     * 手機螢幕關著時，One UI 會連背景螢幕一起關掉，點擊會被系統丟掉。
+     * 先看背景螢幕自己是不是還開著（拿掉 DEVICE_DISPLAY_GROUP 後應該是）；開著就不用做什麼。
+     * 也被關掉了：叫醒手機，再馬上把主螢幕的面板關掉（跟 scrcpy 關螢幕投影一樣），手機是醒的但畫面保持黑的。
+     * 面板關不掉的話，鎖定畫面會亮到送完為止。
+     */
+    static void wakeIfAsleep(Context c, int vd) {
+        woke = false;
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE);
+            if (pm == null || pm.isInteractive()) return;
+        } catch (Throwable t) { return; }
+        if (displayOn(vd)) { CrashLog.w("DuetBg", "screen off, bg display " + vd + " still on"); return; }
+        CrashLog.w("DuetBg", "screen off and bg display " + vd + " off: waking with panel off");
+        Maintenance.suRun("input keyevent KEYCODE_WAKEUP; cmd display power-off 0");
+        woke = true;
+        sleep(600);
+    }
+
+    /** dumpsys display 的「Display States」裡，這個螢幕的狀態不是 OFF。讀不到就當作開著（不要亂叫醒）。 */
+    static boolean displayOn(int id) {
+        String out = Maintenance.suRun("dumpsys display | grep -m1 -E 'Display Id=" + id + "[^0-9].*State='");
+        if (out == null || !out.contains("State=")) return true;
+        return !out.contains("State=OFF") && !out.contains("State=DOZE");
+    }
+
     static void finish() {
         reading = false;
+        if (woke) {
+            woke = false;
+            // 先把面板設回正常再讓手機睡回去，不然你下次按電源鍵可能是黑的
+            Maintenance.suRun("cmd display power-on 0; input keyevent KEYCODE_SLEEP");
+        }
         int d = display;
         display = -1;
         // 連接器（遠端）正在用的背景螢幕不收，不然它接下來的點擊會落到你的主畫面上
