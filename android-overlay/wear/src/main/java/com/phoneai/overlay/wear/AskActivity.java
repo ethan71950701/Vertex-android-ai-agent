@@ -100,11 +100,14 @@ public class AskActivity extends Activity {
 
     private int dp(float v) { return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()); }
 
+    // 配色：深色暖色底、米白字、一個暖橘色重點色（Vertex 自己的，不用別家的標誌或圖示）
+    static final int BG = 0xFF262624, SURFACE = 0xFF34332F, TEXT = 0xFFECE9E2, MUTED = 0xFF9C9A92, ACCENT = 0xFFC8794E;
+
     private void buildUi() {
         int w = getResources().getDisplayMetrics().widthPixels;
-        int side = (int) (w * 0.12f);   // 圓形錶面：左右留邊，字才不會被切掉
+        int side = (int) (w * 0.11f);   // 圓形錶面：左右留邊，字才不會被切掉
         scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Color.BLACK);
+        scroll.setBackgroundColor(BG);
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setFocusable(true);
@@ -122,37 +125,45 @@ public class AskActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.setPadding(side, (int) (w * 0.14f), side, (int) (w * 0.22f));
+        col.setPadding(side, (int) (w * 0.12f), side, (int) (w * 0.24f));
 
         TextView title = new TextView(this);
-        title.setText("問 Claude");
-        title.setTextColor(0xFFB9A8FF);
-        title.setTextSize(15);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setText("Vertex");
+        title.setTextColor(TEXT);
+        title.setTextSize(17);
+        title.setTypeface(Typeface.create(Typeface.SERIF, Typeface.NORMAL));
         title.setGravity(Gravity.CENTER);
         col.addView(title);
 
-        TextView mic = new TextView(this);
-        mic.setText("按這裡講話");
-        mic.setTextColor(Color.WHITE);
-        mic.setTextSize(15);
-        mic.setGravity(Gravity.CENTER);
+        TextView sub = new TextView(this);
+        sub.setText("想問什麼？");
+        sub.setTextColor(MUTED);
+        sub.setTextSize(11);
+        sub.setGravity(Gravity.CENTER);
+        col.addView(sub);
+
+        // 圓形麥克風鈕
+        android.widget.ImageView mic = new android.widget.ImageView(this);
+        mic.setImageResource(R.drawable.ic_mic);
+        mic.setScaleType(android.widget.ImageView.ScaleType.CENTER);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF6C4BF4);
-        bg.setCornerRadius(dp(24));
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(ACCENT);
         mic.setBackground(bg);
-        mic.setPadding(dp(14), dp(10), dp(14), dp(10));
+        mic.setContentDescription("講話");
         mic.setOnClickListener(v -> listen());
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        mlp.topMargin = dp(8);
-        mlp.bottomMargin = dp(6);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(52), dp(52));
+        mlp.topMargin = dp(10);
+        mlp.bottomMargin = dp(8);
         col.addView(mic, mlp);
 
         status = new TextView(this);
-        status.setTextColor(0xFF9E9E9E);
-        status.setTextSize(12);
+        status.setTextColor(MUTED);
+        status.setTextSize(11);
+        status.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.ITALIC));
         status.setGravity(Gravity.CENTER);
         status.setVisibility(View.GONE);
+        status.setPadding(0, 0, 0, dp(4));
         col.addView(status);
 
         list = new LinearLayout(this);
@@ -161,12 +172,19 @@ public class AskActivity extends Activity {
 
         TextView clear = new TextView(this);
         clear.setText("清除紀錄");
-        clear.setTextColor(0xFF8A8A8A);
-        clear.setTextSize(12);
+        clear.setTextColor(MUTED);
+        clear.setTextSize(11);
         clear.setGravity(Gravity.CENTER);
-        clear.setPadding(0, dp(14), 0, dp(6));
+        clear.setPadding(dp(12), dp(6), dp(12), dp(6));
+        GradientDrawable cbg = new GradientDrawable();
+        cbg.setColor(0x00000000);
+        cbg.setStroke(dp(1), 0xFF4A4944);
+        cbg.setCornerRadius(dp(14));
+        clear.setBackground(cbg);
         clear.setOnClickListener(v -> Store.clear(this));
-        col.addView(clear);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = dp(16);
+        col.addView(clear, clp);
 
         scroll.addView(col);
         setContentView(scroll);
@@ -180,21 +198,49 @@ public class AskActivity extends Activity {
             if (o == null) continue;
             String k = o.optString("k"), t = o.optString("t");
             TextView tv = new TextView(this);
-            tv.setTextSize("claude".equals(k) ? 14 : 13);
-            tv.setLineSpacing(0, 1.1f);
-            tv.setPadding(0, dp(6), 0, dp(2));
+            tv.setLineSpacing(0, 1.15f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(6);
             if ("me".equals(k)) {
-                tv.setText("你：" + t);
-                tv.setTextColor(0xFFFFFFFF);
+                // 你說的：靠右的圓角泡泡
+                tv.setText(t);
+                tv.setTextColor(TEXT);
+                tv.setTextSize(13);
+                GradientDrawable b = new GradientDrawable();
+                b.setColor(SURFACE);
+                b.setCornerRadius(dp(16));
+                tv.setBackground(b);
+                tv.setPadding(dp(12), dp(8), dp(12), dp(8));
+                lp.gravity = Gravity.END;
+                lp.leftMargin = dp(16);
             } else if ("ack".equals(k)) {
+                // 手機的送出結果：小小的灰字
                 tv.setText("📱 " + t);
-                tv.setTextColor(0xFF9E9E9E);
-                tv.setTextSize(11);
+                tv.setTextColor(MUTED);
+                tv.setTextSize(10);
+                lp.width = LinearLayout.LayoutParams.MATCH_PARENT;
+                tv.setGravity(Gravity.CENTER);
+                lp.topMargin = dp(4);
             } else {
-                tv.setText("Claude：" + t);
-                tv.setTextColor(0xFFD7CCFF);
+                // Claude 的回覆：不加泡泡，靠左的襯線字
+                tv.setText(t);
+                tv.setTextColor(TEXT);
+                tv.setTextSize(14);
+                tv.setTypeface(Typeface.create(Typeface.SERIF, Typeface.NORMAL));
+                lp.width = LinearLayout.LayoutParams.MATCH_PARENT;
+                lp.topMargin = dp(10);
+                tv.setCompoundDrawablePadding(dp(6));
+                View dot = new View(this);
+                GradientDrawable d = new GradientDrawable();
+                d.setShape(GradientDrawable.OVAL);
+                d.setColor(ACCENT);
+                dot.setBackground(d);
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(8), dp(8));
+                dlp.topMargin = dp(12);
+                list.addView(dot, dlp);
+                lp.topMargin = dp(4);
             }
-            list.addView(tv);
+            list.addView(tv, lp);
         }
         JSONObject last = a.length() == 0 ? null : a.optJSONObject(a.length() - 1);
         if (last != null && !"me".equals(last.optString("k"))) setStatus(null);   // 手機回報了，或 Claude 回了
