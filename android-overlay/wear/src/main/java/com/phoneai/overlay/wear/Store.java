@@ -35,19 +35,22 @@ final class Store {
 
     /**
      * 每次打開 App 只留這次的對話：清掉以前的紀錄。
-     * 例外：上一句還在等 Claude 回（最後一則不是 Claude 的回覆，而且是 3 分鐘內講的），就先留著，回覆到了才看得到。
+     * 例外：上一句還在等 Claude 回（最後一則不是 Claude 的回覆，而且是 10 分鐘內講的），就先留著，回覆到了才看得到；
+     * Claude 的回覆是 2 分鐘內才到的也留著（剛看完通知又打開 App 時不會一片空白）。
      */
     static synchronized void newSession(Context c) {
         JSONArray a = all(c);
-        long lastMe = 0;
+        long lastMe = 0, lastClaude = 0;
         boolean answered = false;
         for (int i = 0; i < a.length(); i++) {
             JSONObject o = a.optJSONObject(i);
             if (o == null) continue;
             if ("me".equals(o.optString("k"))) { lastMe = o.optLong("at"); answered = false; }
-            else if ("claude".equals(o.optString("k"))) answered = true;
+            else if ("claude".equals(o.optString("k"))) { answered = true; lastClaude = o.optLong("at"); }
         }
-        if (lastMe > 0 && !answered && System.currentTimeMillis() - lastMe < 3 * 60 * 1000L) return;
+        long now = System.currentTimeMillis();
+        if (lastMe > 0 && !answered && now - lastMe < 10 * 60 * 1000L) return;
+        if (lastClaude > 0 && now - lastClaude < 2 * 60 * 1000L) return;
         clear(c);
     }
 }

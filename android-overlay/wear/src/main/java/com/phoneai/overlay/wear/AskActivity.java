@@ -45,6 +45,7 @@ import java.util.concurrent.TimeUnit;
  */
 public class AskActivity extends Activity {
     static final String ACTION_LISTEN = "com.phoneai.overlay.wear.LISTEN";
+    static final String ACTION_SHOW = "com.phoneai.overlay.wear.SHOW";   // 回覆到了：打開來看，不聽、不清紀錄
     static final String ASK = "/vertex/ask";
     private static final int REQ_SPEECH = 1, REQ_INPUT = 2, REQ_PERM = 3;
     private static final long ACK_TIMEOUT_MS = 20000;
@@ -62,6 +63,9 @@ public class AskActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        // 回覆到了自動打開時，螢幕暗著也要亮起來顯示
+        setTurnScreenOn(true);
+        setShowWhenLocked(true);
         buildUi();
         if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, REQ_PERM);
@@ -87,6 +91,9 @@ public class AskActivity extends Activity {
         registerReceiver(changed, new IntentFilter(Store.CHANGED), Context.RECEIVER_NOT_EXPORTED);
         render(true);
         scroll.requestFocus();   // 錶圈捲動要有焦點
+        // 已經在畫面上看到了：收掉「Claude 的回覆」通知
+        android.app.NotificationManager nm = getSystemService(android.app.NotificationManager.class);
+        if (nm != null) nm.cancel(1);
     }
 
     @Override
