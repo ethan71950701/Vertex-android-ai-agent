@@ -76,7 +76,7 @@ public class WatchRelay extends WearableListenerService {
         KeyguardManager km = c.getSystemService(KeyguardManager.class);
         PowerManager pm = c.getSystemService(PowerManager.class);
         if (km != null && km.isKeyguardLocked()) return L.t("手機鎖著，而且 Claude Duet 沒有可以回覆的通知，所以送不出去。解鎖手機後再講一次。");
-        if (pm != null && !pm.isInteractive() && Root.available()) Root.suRun("input keyevent KEYCODE_WAKEUP");
+        if (pm != null && !pm.isInteractive() && Root.available()) Maintenance.suRun("input keyevent KEYCODE_WAKEUP");
         if (!Phone.launch(c, DUET)) return L.t("打不開 Claude Duet。");
         boolean front = false;
         for (int i = 0; i < 25 && !front; i++) {
