@@ -23,7 +23,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import androidx.core.app.RemoteInput;
+import android.app.RemoteInput;
 import androidx.wear.input.RemoteInputIntentHelper;
 
 import com.google.android.gms.tasks.Tasks;
