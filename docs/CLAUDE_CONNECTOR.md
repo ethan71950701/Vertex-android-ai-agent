@@ -12,7 +12,7 @@ Claude（claude.ai／手機 App／Claude Code）
 Cloudflare 等通道服務（公開網址，憑證由它處理）
    │
 Termux 裡的 cloudflared（同一支手機）
-   │ http://127.0.0.1:8765
+   │ http://127.0.0.1:47323
 Vertex 的 ConnectorServer（只聽本機）→ RemoteControl → McpServerCore（工具跟電腦版一樣）
 ```
 - App 不碰 HTTPS 憑證，也不開對外的埠：只聽 127.0.0.1，外面只能經過使用者自己開的通道進來。
@@ -52,7 +52,7 @@ Vertex 的 ConnectorServer（只聽本機）→ RemoteControl → McpServerCore�
 
 ## 使用者步驟（簡短版）
 1. Vertex「設定 → 執行任務時」打開「讓 Claude 透過連接器操作這支手機（MCP）」，下面那行要顯示「執行中」。
-2. Termux：`pkg install cloudflared`，再 `cloudflared tunnel --url http://127.0.0.1:8765`，記下印出來的 `https://….trycloudflare.com`。
+2. Termux：`pkg install cloudflared`，再 `cloudflared tunnel --url http://127.0.0.1:47323`，記下印出來的 `https://….trycloudflare.com`。
 3. Claude「設定 → Plugins（或 Connections）」最底下「新增自訂連接器」，網址填 `https://….trycloudflare.com/mcp`。
 4. 按連線 → 開出授權頁 → 手機通知有 6 位數驗證碼 → 輸入 → 允許。
 

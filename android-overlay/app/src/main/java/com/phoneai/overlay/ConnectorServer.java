@@ -31,7 +31,7 @@ import java.util.concurrent.TimeoutException;
  * 做完再送結果，不然通道（Cloudflare 100 秒）會先斷線。
  */
 final class ConnectorServer {
-    static final int DEFAULT_PORT = 8765;
+    static final int DEFAULT_PORT = 47323;
     static final int MAX_BODY = McpServerCore.MAX_BODY, MAX_FORM = 16 * 1024, MAX_HEADER_BYTES = 16 * 1024, MAX_CONN = 16;
     static volatile long keepAliveMs = 15_000;   // 測試會調短
 

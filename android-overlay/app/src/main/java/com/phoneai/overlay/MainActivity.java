@@ -1383,7 +1383,7 @@ public class MainActivity extends Activity {
                     RemoteControl.switchOn(this), (v, on) -> RemoteControl.setEnabled(this, on));
             {   // Claude 連接器：claude.ai／Claude App 透過自訂連接器操作這支手機（本機伺服器＋Termux 通道＋OAuth 驗證碼）
                 final TextView[] st = new TextView[1];
-                Ui.switchRow(this, g, 0, 1, "transfer", L.t("讓 Claude 透過連接器操作這支手機（MCP）"), L.t("在本機 127.0.0.1:8765 開 MCP 伺服器，用 Termux 的 cloudflared 開成 HTTPS 網址後，把「網址/mcp」加成 Claude 的自訂連接器。每次連線手機會跳通知顯示 6 位數驗證碼，要在授權頁輸入。付款、傳送、刪除、銀行 App、登入頁一律先在手機上問你。預設關"),
+                Ui.switchRow(this, g, 0, 1, "transfer", L.t("讓 Claude 透過連接器操作這支手機（MCP）"), L.t("在本機 127.0.0.1:47323 開 MCP 伺服器，用 Termux 的 cloudflared 開成 HTTPS 網址後，把「網址/mcp」加成 Claude 的自訂連接器。每次連線手機會跳通知顯示 6 位數驗證碼，要在授權頁輸入。付款、傳送、刪除、銀行 App、登入頁一律先在手機上問你。預設關"),
                         ClaudeConnector.enabled(this), (v, on) -> {
                             ClaudeConnector.setEnabled(this, on);
                             v.postDelayed(() -> { if (st[0] != null) st[0].setText(connectorStatus()); }, 800);

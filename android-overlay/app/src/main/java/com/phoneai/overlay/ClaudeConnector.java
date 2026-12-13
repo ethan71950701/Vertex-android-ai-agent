@@ -10,7 +10,7 @@ import android.content.SharedPreferences;
 
 /**
  * 讓 Claude（claude.ai 網頁、手機 App、Claude Code）透過「自訂連接器」操作這支手機。
- * App 在 127.0.0.1:8765 開 MCP 伺服器（ConnectorServer），使用者在 Termux 用 cloudflared 等通道把它轉成公開 HTTPS 網址，
+ * App 在 127.0.0.1:47323 開 MCP 伺服器（ConnectorServer），使用者在 Termux 用 cloudflared 等通道把它轉成公開 HTTPS 網址，
  * 再把「網址/mcp」加成 Claude 的自訂連接器。驗證用 OAuth（ConnectorAuth）：連線時手機會跳通知顯示 6 位數驗證碼，要在授權頁輸入。
  * 工具與確認規則跟「讓已配對的電腦遠端操作」相同（RemoteControl）；開關分開、預設關。設計見 docs/CLAUDE_CONNECTOR.md。
  */

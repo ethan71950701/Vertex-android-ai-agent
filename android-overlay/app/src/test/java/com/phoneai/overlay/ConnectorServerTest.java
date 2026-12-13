@@ -232,7 +232,7 @@ public class ConnectorServerTest {
     @Test public void baseUrlFromHost() {
         assertEquals("https://a.trycloudflare.com", ConnectorServer.baseUrl("a.trycloudflare.com"));
         assertEquals("https://x.ngrok-free.app", ConnectorServer.baseUrl("X.ngrok-free.app"));
-        assertEquals("http://127.0.0.1:8765", ConnectorServer.baseUrl("127.0.0.1:8765"));
+        assertEquals("http://127.0.0.1:47323", ConnectorServer.baseUrl("127.0.0.1:47323"));
         assertEquals(null, ConnectorServer.baseUrl("evil.com/\"><script>"));
         assertEquals(null, ConnectorServer.baseUrl(null));
     }
