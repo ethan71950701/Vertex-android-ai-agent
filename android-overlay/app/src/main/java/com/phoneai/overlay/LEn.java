@@ -2024,7 +2024,7 @@ final class LEn {
         m.put("已撤銷 Claude 連接器的所有連線", "Revoked all Claude connector connections");
         m.put("已開啟：Claude 連接器", "Turned on: Claude connector");
         m.put("已關閉：Claude 連接器", "Turned off: Claude connector");
-        m.put("（小窗）", " (pop-up window)");
+        m.put("（背景螢幕，預覽小窗）", " (background screen, preview window)");
         m.put("關閉連接器", "Turn off connector");
         m.put("驗證碼 %s：「%s」要連線操作這支手機", "Code %s: \"%s\" wants to connect and control this phone");
         m.put("Claude 連接器", "Claude connector");

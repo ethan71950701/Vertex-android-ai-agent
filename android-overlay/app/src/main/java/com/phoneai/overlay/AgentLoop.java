@@ -221,8 +221,30 @@ final class AgentLoop {
     static String executeRemote(Context c, JSONObject a) {
         if (!GATE.tryEnter()) return null;
         try {
-            BgDisplay.stopIfLingering();   // 上一個任務留著的背景螢幕先收掉：遠端操作的是主螢幕
-            return execute(a, screenSize(), c, new State());
+            if (!BgDisplay.remote) BgDisplay.stopIfLingering();   // 上一個任務留著的背景螢幕先收掉；連接器自己開的背景螢幕留著，動作都做在上面
+            if ("close_background".equals(a.optString("action"))) {
+                if (!BgDisplay.active || !BgDisplay.remote) return "背景螢幕本來就沒開";
+                BgDisplay.stop();
+                return "已關掉背景螢幕";
+            }
+            if (a.optBoolean("background") && !(BgDisplay.active && BgDisplay.remote)) {   // 預覽小窗：開一個背景螢幕，App 開在上面，使用者看小窗、主螢幕照常用
+                if (!Root.isRoot()) return "做不到：背景螢幕要 root";
+                if (!c.getSharedPreferences("cfg", Context.MODE_PRIVATE).getBoolean("bg_feature", true) || Announcements.off("background_mode"))
+                    return "做不到：背景模式在設定裡是關的";
+                String pkg = a.optString("pkg", "");
+                if (ProtectedApps.isProtected(c, pkg)) return "做不到：背景螢幕不會開銀行、支付這類受保護的 App，請改在主螢幕開";
+                if (!BgDisplay.start(c, pkg)) return "做不到：背景螢幕建立失敗（這支手機或 root 管理器可能不支援）";
+                BgDisplay.remote = true;
+                final int vd = BgDisplay.id;
+                MAIN.post(() -> RippleAccessibilityService.viewFor(vd));   // 漣漪畫在背景螢幕上，小窗看得到點在哪
+                MAIN.postDelayed(() -> { try { if (BgDisplay.active) RippleAccessibilityService.showPreview(OverlayService.vdSf); } catch (Throwable ignored) { } }, 800);
+            }
+            String r = execute(a, screenSize(), c, new State());
+            if (BgDisplay.remote && BgDisplay.active) {
+                BgDisplay.keepRemote();
+                if ("open".equals(a.optString("action")) && r != null && r.startsWith("已開啟")) r = r + "（在背景螢幕，使用者從預覽小窗看）";
+            }
+            return r;
         } finally {
             GATE.exit();
         }
@@ -1199,19 +1221,6 @@ final class AgentLoop {
                     if (!validPkg(pkg)) return "套件名稱格式不對：" + (pkg.length() > 60 ? pkg.substring(0, 60) + "…" : pkg);   // 套件名稱會接進 root 指令、存成別名：只收字母、數字、點、底線，不然模型（被畫面文字誘導）可以夾帶任意指令
                     if (st.openFailed != null) { Router.saveAlias(c, st.openFailed, pkg); st.openFailed = null; }
                     if (BgDisplay.active && ProtectedApps.isProtected(c, pkg)) return "背景模式不會操作銀行、支付這類受保護的 App（" + pkg + "）；請關掉背景模式，改在主螢幕做（會先問你）";
-                    if (a.optBoolean("popup") && !BgDisplay.active) {   // 小窗（三星彈出式視窗／自由視窗）：用 am start 指定視窗模式 5（freeform）
-                        String comp = Phone.launchComponent(c, pkg);
-                        if (comp != null) {
-                            String out = sh("am start --windowingMode 5 -n '" + comp + "'");
-                            if (out != null && !out.contains("Error") && !out.contains("Exception")) {
-                                st.opened.add(pkg);
-                                return "已用小窗開啟 " + pkg;
-                            }
-                        }
-                        sh("monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1");
-                        st.opened.add(pkg);
-                        return "小窗開不起來，已改成全螢幕開啟 " + pkg;
-                    }
                     sh("monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1");
                     st.opened.add(pkg);
                     return "已開啟 " + pkg;
@@ -1395,7 +1404,7 @@ final class AgentLoop {
                     if (st.openFailed != null) { Router.saveAlias(c, st.openFailed, pkg); st.openFailed = null; }
                 if (!Phone.launch(c, pkg)) return "打不開 " + pkg;
                 st.opened.add(pkg);
-                return "已開啟 " + pkg + (a.optBoolean("popup") ? "（小窗要 root 或 Shizuku，這次用全螢幕開）" : "");
+                return "已開啟 " + pkg;
             }
             case "note_add":
                 return noteAdd(c, a);

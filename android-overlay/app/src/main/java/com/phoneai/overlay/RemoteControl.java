@@ -100,7 +100,8 @@ final class RemoteControl {
         if ("list_apps".equals(name)) return McpServerCore.Result.ok(listApps(c));
         if ("run_task".equals(name)) return runTask(c, peer, who, a.optString("task").trim());
         if (AgentLoop.busy()) return McpServerCore.Result.fail("The phone is busy with another automated task. Try again later.");
-        BgDisplay.stopIfLingering();
+        if (BgDisplay.remote) BgDisplay.keepRemote(); else BgDisplay.stopIfLingering();   // 遠端開的背景螢幕：讀畫面也算有在用，延長保留時間
+        if ("close_background".equals(name)) return run(c, new JSONObject().put("action", "close_background"), null);
 
         String fg = ElementList.foregroundPackage();
         Set<String> ok = approvedFor(peer);
@@ -156,7 +157,7 @@ final class RemoteControl {
                     if (ans == 0) return declined();
                     if (ans == 2) approve(peer, pkg);
                 }
-                return run(c, new JSONObject().put("action", "open").put("pkg", pkg).put("popup", a.optBoolean("popup")), null);
+                return run(c, new JSONObject().put("action", "open").put("pkg", pkg).put("background", a.optBoolean("background")), null);
             }
             default:
                 return McpServerCore.Result.fail("Unknown tool: " + name);
@@ -205,6 +206,7 @@ final class RemoteControl {
         List<JSONObject> els = ElementList.collect(wh[0], wh[1]);
         StringBuilder sb = new StringBuilder();
         sb.append("App: ").append(appName(c, fg)).append('\n');
+        if (BgDisplay.active && BgDisplay.remote) sb.append("Where: background screen (the user watches it in a small preview window; call close_background when done)\n");
         sb.append("Screen: ").append(wh[0]).append('x').append(wh[1]).append(" px; coordinates below are 0-1000 (element centers)\n");
         if (els.isEmpty()) return sb.append("(No readable elements. The accessibility service may be off, or this is a game/canvas: use screenshot.)").toString();
         for (JSONObject o : els) {
@@ -271,7 +273,7 @@ final class RemoteControl {
             case "swipe": return name + " " + a.optInt("x1") + "," + a.optInt("y1") + " → " + a.optInt("x2") + "," + a.optInt("y2");
             case "type_text": return name + "（" + a.optString("text").length() + L.t(" 個字") + "）";
             case "press_key": return name + " " + a.optString("key");
-            case "open_app": return name + " " + a.optString("name") + (a.optBoolean("popup") ? L.t("（小窗）") : "");
+            case "open_app": return name + " " + a.optString("name") + (a.optBoolean("background") ? L.t("（背景螢幕，預覽小窗）") : "");
             case "run_task": {
                 String t = a.optString("task");
                 return name + "：" + (t.length() > 40 ? t.substring(0, 40) + "…" : t);

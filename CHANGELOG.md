@@ -5,7 +5,7 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
-- Claude 連接器的「開 App」可以選用小窗（三星彈出式視窗）開，你原本的畫面留在後面；要 root 或 Shizuku，沒有就照常全螢幕開｜The Claude connector's "open app" can now open the app in a pop-up window (Samsung pop-up view) so your current screen stays behind it; needs root or Shizuku, otherwise it opens full screen
+- Claude 連接器的「開 App」可以開在背景螢幕：App 開在看不見的背景螢幕，你從預覽小窗看 Claude 操作，主螢幕照常用；最後一次操作後約 2 分鐘自動收掉，Claude 也可以自己關。要 root，銀行、支付類 App 不會開在背景｜The Claude connector can open an app on the background screen: the app runs on a hidden screen, you watch Claude work in the preview window and keep using your phone; it closes about 2 minutes after the last action, or Claude can close it. Needs root; banking and payment apps never open there
 - 新增「讓 Claude 透過連接器操作這支手機（MCP）」（設定 → 執行任務時，預設關）：在本機開 MCP 伺服器，用 Termux 的 cloudflared 開成 HTTPS 網址後，就能在 Claude 網頁版或手機 App 加成自訂連接器，讀畫面、截圖、點擊、輸入、開 App。每次連線手機會跳通知顯示 6 位數驗證碼；敏感操作照樣先在手機上問你｜New "Let Claude control this phone through a connector (MCP)" (Settings → While a task runs, off by default): runs a local MCP server that you expose as an HTTPS URL with cloudflared in Termux, then add it as a custom connector in Claude on the web or the Claude app to read the screen, take screenshots, tap, type and open apps. Each connection shows a 6-digit code in a notification; sensitive actions still ask you on the phone first
 
 ## 1.0.1948

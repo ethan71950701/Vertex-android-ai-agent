@@ -51,17 +51,17 @@ public class McpServerCoreTest {
             names.add(t.getString("name"));
             assertEquals("object", t.getJSONObject("inputSchema").getString("type"));
         }
-        for (String n : new String[]{"screen_read", "screenshot", "tap", "long_press", "swipe", "type_text", "press_key", "open_app", "list_apps", "run_task"})
+        for (String n : new String[]{"screen_read", "screenshot", "tap", "long_press", "swipe", "type_text", "press_key", "open_app", "close_background", "list_apps", "run_task"})
             assertTrue(n, names.contains(n));
     }
 
-    @Test public void openAppHasOptionalPopup() throws Exception {
+    @Test public void openAppHasOptionalBackground() throws Exception {
         JSONArray tools = call("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}").getJSONObject("result").getJSONArray("tools");
         for (int i = 0; i < tools.length(); i++) {
             JSONObject t = tools.getJSONObject(i);
             if (!"open_app".equals(t.getString("name"))) continue;
             JSONObject s = t.getJSONObject("inputSchema");
-            assertEquals("boolean", s.getJSONObject("properties").getJSONObject("popup").getString("type"));
+            assertEquals("boolean", s.getJSONObject("properties").getJSONObject("background").getString("type"));
             assertEquals("[\"name\"]", s.getJSONArray("required").toString());
             return;
         }
