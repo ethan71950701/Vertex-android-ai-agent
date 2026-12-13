@@ -1,6 +1,7 @@
 # 更新說明 · Changelog
 
 每一條寫成「中文｜English」，App 依介面語言只顯示對應的那一半；Release 說明會用整段 `## Unreleased` 內容。
+- 手錶傳話：認得出 Claude Duet 的分享卡片（之前漏看可點的短字），點不動就用 root 直接點，失敗時把畫面結構存到「下載/vertex_duet_dump.txt」｜Watch relay: now recognises Claude Duet's share card (short clickable labels were skipped), falls back to a root tap, and saves the screen structure to Download/vertex_duet_dump.txt on failure
 Each entry is written as "中文｜English"; the app shows the half that matches the interface language. The release notes use the whole `## Unreleased` section.
 
 ## Unreleased

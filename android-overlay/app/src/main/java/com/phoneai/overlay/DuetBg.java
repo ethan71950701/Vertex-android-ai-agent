@@ -71,21 +71,21 @@ final class DuetBg {
             sleep(250);
             root = duetRoot();
             if (root == null) continue;
-            List<String> t = texts(root);
+            // 卡片上的字是可點的短字（例如「從其他應用程式分享」），所以這裡要看全部的字，不能略過按鈕字
+            List<String> t = allTexts(root);
             card = anyMatches(t, SHARE_LABEL) || containsKey(t, key);
         }
         if (root == null) { finish(); return new Sent(false, front ? L.t("Claude Duet 沒有出現") : L.t("背景螢幕上看不到 Claude Duet"), null, text); }
         if (!card) {
-            // 這個版本的 Claude Duet 沒有出現分享卡片：改成填進輸入框
-            boolean typed = false;
-            for (int i = 0; i < 3 && !typed; i++) { typed = RippleAccessibilityService.setFocusedText(text, false); if (!typed) sleep(500); }
-            if (!typed) { finish(); return new Sent(false, L.t("分享的字沒出現，也找不到輸入框"), null, text); }
+            // 沒認出分享卡片：先試著填進輸入框；填不進去也照樣按送出，最後再看我們的話有沒有出現在對話裡
+            for (int i = 0; i < 2; i++) { if (RippleAccessibilityService.setFocusedText(text, false)) break; sleep(500); }
             sleep(400);
         }
         sleep(300);
         root = duetRoot();
         Set<String> before = new HashSet<>(texts(root));
-        if (!clickSend(root) && !RippleAccessibilityService.imeEnter()) { finish(); return new Sent(false, L.t("找不到 Claude Duet 的送出鍵"), null, text); }
+        Set<String> beforeAll = new HashSet<>(allTexts(root));
+        if (!clickSend(root, vd) && !RippleAccessibilityService.imeEnter()) { dump(root, "no-send"); finish(); return new Sent(false, L.t("找不到 Claude Duet 的送出鍵"), null, text); }
 
         // 確認送出：分享卡片不見了（或輸入框清空），而且我們的話還在畫面上（變成一則訊息）
         boolean confirmed = false;
@@ -93,14 +93,11 @@ final class DuetBg {
             sleep(300);
             AccessibilityNodeInfo r = duetRoot();
             if (r == null) continue;
-            List<String> t = texts(r);
+            List<String> t = allTexts(r);
             if (card) confirmed = !anyMatches(t, SHARE_LABEL) && containsKey(t, key);
-            else {
-                String now = RippleAccessibilityService.focusedInputText();
-                confirmed = (now == null || !now.contains(key)) && containsKey(t, key);
-            }
+            else confirmed = newTextWithKey(t, beforeAll, key);
         }
-        if (!confirmed) { finish(); return new Sent(false, L.t("按了送出，但看不出有送出去"), null, text); }
+        if (!confirmed) { dump(duetRoot(), "not-confirmed"); finish(); return new Sent(false, L.t("按了送出，但看不出有送出去"), null, text); }
         reading = true;
         String where = title(duetRoot());
         String how = front ? L.t("已送進 Claude Duet") : L.t("已在背景送進 Claude Duet");
@@ -202,6 +199,63 @@ final class DuetBg {
         return out;
     }
 
+    /** 畫面上所有看得到的字（含按鈕和可點的卡片上的字，不含輸入框）。 */
+    static List<String> allTexts(AccessibilityNodeInfo root) {
+        List<String> out = new ArrayList<>();
+        if (root == null) return out;
+        ArrayDeque<AccessibilityNodeInfo> stack = new ArrayDeque<>();
+        stack.push(root);
+        int visited = 0;
+        while (!stack.isEmpty() && visited++ < 4000) {
+            AccessibilityNodeInfo n = stack.pop();
+            if (n == null) continue;
+            if (n.isVisibleToUser() && !n.isEditable()) {
+                CharSequence t = n.getText(), d = n.getContentDescription();
+                if (t != null && t.toString().trim().length() > 0) out.add(t.toString().trim());
+                if (d != null && d.toString().trim().length() > 0) out.add(d.toString().trim());
+            }
+            for (int i = n.getChildCount() - 1; i >= 0; i--) stack.push(n.getChild(i));
+        }
+        return out;
+    }
+
+    /** 畫面上多了一段（送出前沒有的）含我們那句話的字。 */
+    static boolean newTextWithKey(List<String> now, Set<String> before, String key) {
+        if (key.isEmpty()) return false;
+        for (String v : now) if (!before.contains(v) && v.replace('\n', ' ').contains(key)) return true;
+        return false;
+    }
+
+    /** 出問題時把 Claude Duet 的畫面結構存到「下載/vertex_duet_dump.txt」，方便看是哪裡認不出來（只存元件種類、字和位置）。 */
+    static void dump(AccessibilityNodeInfo root, String why) {
+        try {
+            StringBuilder sb = new StringBuilder("# ").append(why).append(" display=").append(display).append(" ").append(new java.util.Date()).append('\n');
+            if (root == null) sb.append("(no root)\n");
+            else {
+                Rect r = new Rect();
+                ArrayDeque<AccessibilityNodeInfo> q = new ArrayDeque<>();
+                q.add(root);
+                int visited = 0;
+                while (!q.isEmpty() && visited++ < 1500) {
+                    AccessibilityNodeInfo n = q.poll();
+                    if (n == null) continue;
+                    n.getBoundsInScreen(r);
+                    CharSequence t = n.getText(), d = n.getContentDescription();
+                    sb.append(n.getClassName()).append(n.isClickable() ? " [click]" : "").append(n.isEditable() ? " [edit]" : "")
+                      .append(n.isVisibleToUser() ? "" : " [hidden]").append(" ").append(r.toShortString())
+                      .append(" t=").append(t == null ? "" : t.toString().replace('\n', ' '))
+                      .append(" d=").append(d == null ? "" : d.toString().replace('\n', ' ')).append('\n');
+                    for (int i = 0; i < n.getChildCount(); i++) q.add(n.getChild(i));
+                }
+            }
+            java.io.File f = new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "vertex_duet_dump.txt");
+            java.io.File tmp = java.io.File.createTempFile("duet", ".txt", RippleAccessibilityService.instance.getCacheDir());
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(tmp)) { o.write(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+            Maintenance.suRun("cp '" + tmp.getAbsolutePath() + "' '" + f.getAbsolutePath() + "' && chmod 666 '" + f.getAbsolutePath() + "'");
+            tmp.delete();
+        } catch (Throwable ignored) { }
+    }
+
     /** 從畫面文字裡挑出 Claude 的回覆：我們那句話之後的文字；那句話已經捲出畫面，就用送出前沒有的文字。 */
     static String replyFrom(List<String> all, Set<String> before, String key) {
         int mine = -1;
@@ -260,7 +314,7 @@ final class DuetBg {
     }
 
     /** 在 Claude Duet 的畫面上找「送出」鈕並按下（最靠下的那個）。 */
-    static boolean clickSend(AccessibilityNodeInfo root) {
+    static boolean clickSend(AccessibilityNodeInfo root, int vd) {
         if (root == null) return false;
         AccessibilityNodeInfo best = null;
         int bestTop = -1;
@@ -284,7 +338,14 @@ final class DuetBg {
             for (int i = 0; i < n.getChildCount(); i++) q.add(n.getChild(i));
         }
         if (best == null) best = rightOfMic(root);   // 送出鈕沒有文字標籤：取麥克風右邊那顆
-        return best != null && best.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        if (best == null) best = rightOfInput(root); // 也沒有麥克風標籤：取輸入框那一列最右邊的按鈕
+        if (best == null) return false;
+        if (best.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+        // 無障礙點不動：用 root 直接在那個螢幕上點它的位置
+        best.getBoundsInScreen(r);
+        if (r.isEmpty()) return false;
+        Maintenance.suRun("input -d " + vd + " tap " + r.centerX() + " " + r.centerY());
+        return true;
     }
 
     /** 跟麥克風（語音輸入）鈕同一列、在它右邊最近的可點元件。 */
@@ -313,6 +374,38 @@ final class DuetBg {
         for (AccessibilityNodeInfo n : clickable) {
             n.getBoundsInScreen(r);
             if (Math.abs(r.centerY() - m.centerY()) <= m.height() / 2 && r.left >= m.right - 2 && r.left < bestLeft) { bestLeft = r.left; best = n; }
+        }
+        return best;
+    }
+
+    /** 跟輸入框同一列（或緊貼著它）、在它右半邊最右邊的可點元件。 */
+    static AccessibilityNodeInfo rightOfInput(AccessibilityNodeInfo root) {
+        List<AccessibilityNodeInfo> clickable = new ArrayList<>();
+        AccessibilityNodeInfo input = null;
+        ArrayDeque<AccessibilityNodeInfo> q = new ArrayDeque<>();
+        q.add(root);
+        int visited = 0;
+        while (!q.isEmpty() && visited++ < 4000) {
+            AccessibilityNodeInfo n = q.poll();
+            if (n == null) continue;
+            if (n.isVisibleToUser()) {
+                if (n.isEditable()) input = n;
+                else if (n.isClickable() && n.isEnabled()) clickable.add(n);
+            }
+            for (int i = 0; i < n.getChildCount(); i++) q.add(n.getChild(i));
+        }
+        if (input == null) return null;
+        Rect in = new Rect(), r = new Rect();
+        input.getBoundsInScreen(in);
+        int slack = Math.max(in.height(), 40);
+        AccessibilityNodeInfo best = null;
+        int bestRight = -1;
+        for (AccessibilityNodeInfo n : clickable) {
+            n.getBoundsInScreen(r);
+            if (r.width() > in.width() / 2) continue;   // 太寬的是整列容器，不是按鈕
+            if (r.centerX() < in.centerX()) continue;
+            if (r.centerY() < in.top - slack || r.centerY() > in.bottom + slack) continue;
+            if (r.right > bestRight) { bestRight = r.right; best = n; }
         }
         return best;
     }
