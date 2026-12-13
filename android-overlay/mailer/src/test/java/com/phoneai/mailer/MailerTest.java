@@ -1,6 +1,7 @@
 package com.phoneai.mailer;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -70,5 +71,98 @@ public class MailerTest {
         assertEquals(1, Mailer.clampInterval(0));
         assertEquals(1440, Mailer.clampInterval(99999));
         assertEquals(30, Mailer.clampInterval(30));
+    }
+
+    @Test public void dailySendTimeParsing() {
+        assertEquals(19 * 60 + 30, Mailer.parseDailyAt("19:30"));
+        assertEquals(19 * 60 + 30, Mailer.parseDailyAt(" 19：30 "));
+        assertEquals(19 * 60 + 30, Mailer.parseDailyAt("1930"));
+        assertEquals(7 * 60 + 5, Mailer.parseDailyAt("7:05"));
+        assertEquals(0, Mailer.parseDailyAt("00:00"));
+        assertEquals(-2, Mailer.parseDailyAt(""));
+        assertEquals(-2, Mailer.parseDailyAt(null));
+        assertEquals(-1, Mailer.parseDailyAt("24:00"));
+        assertEquals(-1, Mailer.parseDailyAt("19:60"));
+        assertEquals(-1, Mailer.parseDailyAt("晚上七點"));
+        assertEquals("19:30", Mailer.formatDailyAt(1170));
+        assertEquals("07:05", Mailer.formatDailyAt(425));
+        assertEquals("", Mailer.formatDailyAt(-1));
+    }
+
+    @Test public void nextDailyPicksTodayOrTomorrow() {
+        java.util.TimeZone tpe = java.util.TimeZone.getTimeZone("Asia/Taipei");
+        long base = 1765454400000L;   // 2025-12-11 20:00 台北
+        long day = 24L * 3_600_000L;
+        assertEquals(base + 30 * 60_000L, Mailer.nextDaily(base, 20 * 60 + 30, tpe));          // 20:30：今天
+        assertEquals(base - 30 * 60_000L + day, Mailer.nextDaily(base, 19 * 60 + 30, tpe));    // 19:30 已過：明天
+        assertEquals(base + day, Mailer.nextDaily(base, 20 * 60, tpe));                        // 剛好現在：明天
+    }
+
+    @Test public void bodyListsAttachments() throws Exception {
+        JSONObject o = new JSONObject().put("app", "LINE").put("t", 0L).put("title", "205公告").put("text", "蔡信忠：[圖片]");
+        Mailer.addImg(o, "0123456789abcdef.jpg", "聊天裡的圖片");
+        Mailer.addImg(o, "0123456789abcdef.jpg", "聊天裡的圖片");   // 同一張不加兩次
+        Mailer.addImg(o, "fedcba9876543210.jpg", "通知裡的圖片");
+        java.util.Map<String, String> names = new java.util.HashMap<>();
+        names.put("0123456789abcdef.jpg", "img01.jpg");
+        String b = Mailer.body(new JSONArray().put(o), names);
+        assertTrue(b, b.contains("[附件 img01.jpg：聊天裡的圖片]"));
+        assertTrue(b, b.contains("[圖片太多，這封沒附：通知裡的圖片]"));
+        assertTrue(b.contains("附件的圖片也一樣"));
+        assertEquals(2, Mailer.imagesIn(new JSONArray().put(o)).size());
+    }
+
+    @Test public void appDbMessagesSkipWhatNotificationsAlreadyHad() throws Exception {
+        JSONObject seen = new JSONObject();
+        long t = 1_765_450_000_000L;
+        seen.put(Mailer.contentKey("com.instagram.android", "市長回來能幹嘛嗎"), t);
+        AppDb.Row same = new AppDb.Row(); same.time = t + 20_000L; same.text = "市長回來能幹嘛嗎"; same.sender = "謝小明";
+        AppDb.Row hidden = new AppDb.Row(); hidden.time = t + 60_000L; hidden.text = "第五則"; hidden.sender = "謝小明";
+        java.util.List<JSONObject> items = AppDb.items("Instagram", "com.instagram.android", java.util.Arrays.asList(same, hidden));
+        JSONArray out = Mailer.addHistory(new JSONArray(), seen, items);
+        assertEquals(1, out.length());
+        assertEquals("第五則", out.getJSONObject(0).getString("text"));
+        assertEquals("謝小明", out.getJSONObject(0).getString("title"));
+        assertEquals(0, Mailer.addHistory(new JSONArray(), seen, items).length());   // 再讀一次也不重複
+    }
+
+    @Test public void diagnosticMailIsOwnMail() {
+        assertTrue(Mailer.isOwnMail("[Vertex] 通知診斷 2026-12-12", ""));
+    }
+
+    @Test public void bodyGroupsByConversationAndShowsStatus() throws Exception {
+        long t = 1765530000000L;
+        JSONArray a = new JSONArray()
+                .put(new JSONObject().put("app", "LINE").put("t", t).put("title", "小明").put("conv", "小明").put("text", "晚上吃飯？").put("nk", "n1").put("st", "你點開了").put("stt", t + 300_000))
+                .put(new JSONObject().put("app", "Gmail").put("t", t + 60_000).put("title", "學校").put("text", "停課通知"))
+                .put(new JSONObject().put("app", "LINE").put("t", t + 120_000).put("title", "小明").put("conv", "小明").put("text", "我：好啊").put("me", true).put("nk", "n1").put("st", "你點開了").put("stt", t + 300_000));
+        String b = Mailer.body(a, java.util.Collections.emptyMap(), new JSONArray().put(new JSONObject().put("app", "IG").put("title", "小華").put("st", "你滑掉了").put("stt", t)));
+        int line = b.indexOf("LINE ｜ 小明（2 則）"), gmail = b.indexOf("Gmail ｜ 學校");
+        assertTrue(b, line > 0 && gmail > line);                    // 小明兩則排在一起，在 Gmail 前面
+        assertTrue(b, b.indexOf("我：好啊") < gmail);
+        assertEquals(b, 1, b.split("你點開了", -1).length - 1);     // 同一則通知的狀態只寫一次
+        assertTrue(b, b.contains("（最後一句是你說的）"));
+        assertTrue(b, b.contains("這段時間你處理過的通知"));
+        assertTrue(b, b.contains("IG ｜ 小華：你滑掉了"));
+    }
+
+    @Test public void removalReasons() {
+        assertEquals("你點開了", Mailer.removalLabel(1));
+        assertEquals("你滑掉了", Mailer.removalLabel(2));
+        assertTrue(Mailer.removalLabel(8).startsWith("App 自己收掉"));
+        assertNull(Mailer.removalLabel(19));   // 逾時之類不寫
+    }
+
+    @Test public void bodyShowsFileAttachmentAndVoiceNote() throws Exception {
+        long t = 1765530000000L;
+        JSONObject f = new JSONObject().put("app", "LINE").put("t", t).put("title", "老師").put("conv", "老師").put("text", "傳送了檔案");
+        Mailer.addImg(f, "0123456789abcdef.pdf", "LINE 收到的文件（PDF，1.2 MB）", "application/pdf");
+        JSONObject v = new JSONObject().put("app", "LINE").put("t", t + 60_000).put("title", "老師").put("conv", "老師").put("text", "傳送了語音訊息").put("note", "語音 12 秒");
+        java.util.Map<String, String> att = new java.util.HashMap<>();
+        att.put("0123456789abcdef.pdf", "file01.pdf");
+        String b = Mailer.body(new JSONArray().put(f).put(v), att, null);
+        assertTrue(b, b.contains("[附件 file01.pdf：LINE 收到的文件（PDF，1.2 MB）]"));
+        assertTrue(b, b.contains("[語音 12 秒]"));
+        assertEquals("application/pdf", f.getJSONArray("img").getJSONObject(0).getString("m"));
     }
 }
