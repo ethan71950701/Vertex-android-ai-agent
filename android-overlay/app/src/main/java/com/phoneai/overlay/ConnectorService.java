@@ -30,12 +30,27 @@ public class ConnectorService extends Service {
         }
     }
 
-    private Notification buildNotice() {
-        return new Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_share)
+    /** 通道網址出來或關掉時更新常駐通知。 */
+    static void refreshNotice(Context c) {
+        if (!running) return;
+        try {
+            ((NotificationManager) c.getSystemService(NOTIFICATION_SERVICE)).notify(NOTIF_ID, buildNotice(c));
+        } catch (Throwable ignored) { }
+    }
+
+    private Notification buildNotice() { return buildNotice(this); }
+
+    private static Notification buildNotice(Context c) {
+        String url = ConnectorTunnel.publicUrl;
+        String text = url.isEmpty()
+                ? String.format(L.t("本機 127.0.0.1:%d，要用通道（cloudflared）開成 HTTPS 網址；到「設定 → 執行任務時」可以關閉"), ClaudeConnector.PORT)
+                : String.format(L.t("公網網址：%s/mcp（加到 Claude 的自訂連接器）"), url);
+        return new Notification.Builder(c, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_share)
                 .setContentTitle(L.t("Claude 連接器已開啟"))
-                .setContentText(String.format(L.t("本機 127.0.0.1:%d，要用通道（cloudflared）開成 HTTPS 網址；到「設定 → 執行任務時」可以關閉"), ClaudeConnector.PORT))
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setOngoing(true)
-                .addAction(new Notification.Action.Builder(null, L.t("關閉連接器"), ClaudeConnector.offIntent(this)).build())
+                .addAction(new Notification.Action.Builder(null, L.t("關閉連接器"), ClaudeConnector.offIntent(c)).build())
                 .build();
     }
 
@@ -83,11 +98,21 @@ public class ConnectorService extends Service {
         }
         running = true;
         lastError = "";
+        if (ConnectorTunnel.auto(c) && ConnectorTunnel.downloaded(c)) {   // 按過「開公網」：連接器一開就自動帶起通道
+            Thread t = new Thread(() -> {
+                String err = ConnectorTunnel.start(c);
+                if (err != null) ConnectorTunnel.status = err;
+            }, "connector-tunnel-start");
+            t.setDaemon(true);
+            t.start();
+        }
     }
 
     @Override
     public void onDestroy() {
         running = false;
+        final Context app = getApplicationContext();
+        new Thread(() -> ConnectorTunnel.stop(app), "connector-tunnel-stop").start();   // 要用 root 收掉 cloudflared，不要卡主執行緒
         if (server != null) server.stop();
         server = null;
         super.onDestroy();

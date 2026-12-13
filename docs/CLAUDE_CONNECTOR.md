@@ -62,3 +62,7 @@ Vertex 的 ConnectorServer（只聽本機）→ RemoteControl → McpServerCore�
 - Termux 和 cloudflared 要一直開著；手機休眠可能被系統殺掉（可以先 `termux-wake-lock`）。
 - 手機重開機後要打開 Vertex 一次，本機伺服器才會再開（跟電腦版遠端操作一樣）。
 - 手機正在自動操作時，遠端動作回「忙碌」（共用 `AgentLoop.GATE`）。
+
+## 一鍵公網（要 root）
+
+設定 → 執行任務時 → Claude 連接器 → 「開公網」。第一次會問要不要下載 cloudflared（固定版本 2026.12.0、約 36 MB、核對 SHA-256），之後 App 用 root 執行 `cloudflared tunnel --no-autoupdate --url http://127.0.0.1:47323`，從輸出抓 `https://xxx.trycloudflare.com` 顯示在設定頁和常駐通知，「複製網址」會複製「網址/mcp」。按過一次之後，開連接器就自動開通道；按「關公網」或關掉連接器就收掉。快速通道每次網址都會換，換了要到 Claude 重加連接器。沒有 root 照舊用 Termux。

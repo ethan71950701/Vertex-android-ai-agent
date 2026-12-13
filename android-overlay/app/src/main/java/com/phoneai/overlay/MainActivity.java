@@ -1383,7 +1383,7 @@ public class MainActivity extends Activity {
                     RemoteControl.switchOn(this), (v, on) -> RemoteControl.setEnabled(this, on));
             {   // Claude 連接器：claude.ai／Claude App 透過自訂連接器操作這支手機（本機伺服器＋Termux 通道＋OAuth 驗證碼）
                 final TextView[] st = new TextView[1];
-                Ui.switchRow(this, g, 0, 1, "transfer", L.t("讓 Claude 透過連接器操作這支手機（MCP）"), L.t("在本機 127.0.0.1:47323 開 MCP 伺服器，用 Termux 的 cloudflared 開成 HTTPS 網址後，把「網址/mcp」加成 Claude 的自訂連接器。每次連線手機會跳通知顯示 6 位數驗證碼，要在授權頁輸入。付款、傳送、刪除、銀行 App、登入頁一律先在手機上問你。預設關"),
+                Ui.switchRow(this, g, 0, 1, "transfer", L.t("讓 Claude 透過連接器操作這支手機（MCP）"), L.t("在本機 127.0.0.1:47323 開 MCP 伺服器，按「開公網」（要 root）或用 Termux 的 cloudflared 開成 HTTPS 網址後，把「網址/mcp」加成 Claude 的自訂連接器。每次連線手機會跳通知顯示 6 位數驗證碼，要在授權頁輸入。付款、傳送、刪除、銀行 App、登入頁一律先在手機上問你。預設關"),
                         ClaudeConnector.enabled(this), (v, on) -> {
                             ClaudeConnector.setEnabled(this, on);
                             v.postDelayed(() -> { if (st[0] != null) st[0].setText(connectorStatus()); }, 800);
@@ -1391,6 +1391,22 @@ public class MainActivity extends Activity {
                 LinearLayout innerC = Ui.card(this, g);
                 st[0] = Ui.body(this, connectorStatus());
                 innerC.addView(st[0]);
+                final Runnable refresh = () -> runOnUiThread(() -> { if (st[0] != null) st[0].setText(connectorStatus()); });
+                ConnectorTunnel.listener = refresh;
+                Ui.buttons(this, innerC, Ui.tonal(this, L.t("開公網"), v -> startTunnel(refresh)),
+                        Ui.tonal(this, L.t("關公網"), v -> {
+                            ConnectorTunnel.setAuto(this, false);
+                            new Thread(() -> ConnectorTunnel.stop(getApplicationContext())).start();
+                        }),
+                        Ui.tonal(this, L.t("複製網址"), v -> {
+                            String u = ConnectorTunnel.publicUrl;
+                            if (u.isEmpty()) {
+                                android.widget.Toast.makeText(this, L.t("通道還沒開好，先按「開公網」"), android.widget.Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("mcp", u + "/mcp"));
+                            android.widget.Toast.makeText(this, L.t("已複製，貼到 Claude 的自訂連接器網址"), android.widget.Toast.LENGTH_SHORT).show();
+                        }));
                 Ui.buttons(this, innerC, Ui.tonal(this, L.t("撤銷所有連線"), v -> {
                     ClaudeConnector.revokeAll(this);
                     st[0].setText(connectorStatus());
@@ -1676,13 +1692,49 @@ public class MainActivity extends Activity {
         if (requestCode == 2) recreate();   // 日曆權限：更新設定頁那一列的說明
     }
 
-    /** Claude 連接器的狀態一行（設定頁）。 */
+    /** Claude 連接器的狀態（設定頁）：伺服器一行＋公網通道一行。 */
     private String connectorStatus() {
         if (!ClaudeConnector.enabled(this)) return L.t("連接器：關閉");
         if (!ConnectorService.running) {
             String e = ConnectorService.lastError;
             return L.t("連接器：沒在執行") + (e == null || e.isEmpty() ? "" : "（" + e + "）");
         }
-        return String.format(L.t("連接器：執行中，本機 http://127.0.0.1:%d；已連線 %d 個"), ClaudeConnector.PORT, ClaudeConnector.auth(this).activeCount());
+        String s = String.format(L.t("連接器：執行中，本機 http://127.0.0.1:%d；已連線 %d 個"), ClaudeConnector.PORT, ClaudeConnector.auth(this).activeCount());
+        String u = ConnectorTunnel.publicUrl;
+        if (!u.isEmpty()) return s + "\n" + String.format(L.t("公網網址：%s/mcp（加到 Claude 的自訂連接器）"), u) + "\n" + L.t("網址每次開通道都會換，換了要到 Claude 重加連接器");
+        String t = ConnectorTunnel.status;
+        return s + "\n" + (t == null || t.isEmpty() ? L.t("公網：沒開。按「開公網」，或用 Termux 開通道") : L.t("公網：") + t);
+    }
+
+    /** 「開公網」：沒 root 就說明；cloudflared 沒下載過先問要不要下載，再開通道。 */
+    private void startTunnel(Runnable refresh) {
+        if (!ClaudeConnector.enabled(this) || !ConnectorService.running) {
+            android.widget.Toast.makeText(this, L.t("先打開上面的連接器開關"), android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final android.content.Context app = getApplicationContext();
+        final Runnable go = () -> new Thread(() -> {
+            if (!ConnectorTunnel.downloaded(app)) {
+                String err = ConnectorTunnel.download(app);
+                if (err != null) { ConnectorTunnel.status = err; refresh.run(); return; }
+            }
+            String err = ConnectorTunnel.start(app);
+            if (err != null) ConnectorTunnel.status = err;
+            else ConnectorTunnel.setAuto(app, true);
+            refresh.run();
+        }, "connector-tunnel-ui").start();
+        if (!Root.isRoot()) {
+            new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                    .setTitle(L.t("一鍵公網要 root"))
+                    .setMessage(L.t("這支手機沒有 root，App 沒辦法自己執行 cloudflared。請照說明在 Termux 執行 cloudflared 開通道。"))
+                    .setPositiveButton(L.t("知道了"), null).show();
+            return;
+        }
+        if (ConnectorTunnel.downloaded(this)) { go.run(); return; }
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle(L.t("要下載 cloudflared 嗎？"))
+                .setMessage(String.format(L.t("一鍵公網要用 Cloudflare 的 cloudflared %s（約 36 MB），從 Cloudflare 在 GitHub 的官方發布頁下載，會核對檔案雜湊。只會下載這一次。"), ConnectorTunnel.VERSION))
+                .setPositiveButton(L.t("下載並開通道"), (d, w) -> go.run())
+                .setNegativeButton(L.t("取消"), null).show();
     }
 }
