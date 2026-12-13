@@ -32,8 +32,9 @@ import java.util.concurrent.TimeUnit;
 /**
  * 手錶傳話（Galaxy Watch 上的「Vertex 手錶」App ↔ 手機上的 Claude Duet）。
  * 手錶用 Wear OS Data Layer 的 MessageClient 把講的話傳來（路徑 /vertex/ask），這裡把文字送進 Claude Duet：
- *   1. 先找 Claude Duet 通知上的「回覆」按鈕（RemoteInput），手機鎖著也能送；
- *   2. 沒有就用無障礙服務打開 Claude Duet、填進輸入框、按送出（手機要解鎖）。
+ *   1. 有 root 和無障礙服務：在背景螢幕上用分享打開 Claude Duet 送出，直接讀回覆（DuetBg，你的畫面不動）；
+ *   2. 不行就找 Claude Duet 通知上的「回覆」按鈕（RemoteInput），手機鎖著也能送；
+ *   3. 再不行就用無障礙服務打開 Claude Duet、填進輸入框、按送出（手機要解鎖）。
  * 結果用 /vertex/ack 回給手錶；之後 30 分鐘內 Claude Duet 的新通知（Claude 的回覆）用 /vertex/reply 轉給手錶顯示。
  * 只有同一把金鑰簽名、同一個套件名稱的手錶 App 才收得到／傳得進來（Data Layer 的規定），所以不用另外配對。
  */
@@ -46,6 +47,7 @@ public class WatchRelay extends WearableListenerService {
     private static final ScheduledExecutorService exec = Executors.newSingleThreadScheduledExecutor();
     private static final Map<String, ScheduledFuture<?>> pending = new HashMap<>();
     private static final Map<String, String> lastSent = new HashMap<>();
+    private static volatile long lastScreenReply;   // 剛從背景螢幕讀到回覆的時間：之後一小段時間不再轉同一則回覆的通知
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("watch_relay", MODE_PRIVATE); }
 
@@ -57,8 +59,28 @@ public class WatchRelay extends WearableListenerService {
         final Context c = getApplicationContext();
         exec.execute(() -> {
             String r;
-            try { r = deliver(c, text); } catch (Throwable t) { r = L.t("送出時出錯：") + t; CrashLog.w("WatchRelay", t); }
+            DuetBg.Sent bg = null;
+            try {
+                if (!text.isEmpty() && c.getPackageManager().getLaunchIntentForPackage(DUET) != null && DuetBg.usable(c)) {
+                    // 主要做法：背景螢幕＋分享，送出後直接讀畫面上的回覆（你的畫面不動）
+                    send(c, node, ACK, L.t("收到，正在背景送進 Claude Duet…"));
+                    bg = DuetBg.send(c, text);
+                }
+                if (bg != null && bg.ok) r = bg.note;
+                else {
+                    r = deliver(c, text);
+                    if (bg != null) r = L.t("背景送出沒成功（") + bg.note + L.t("），改用其他方式：") + r;
+                }
+            } catch (Throwable t) { r = L.t("送出時出錯：") + t; CrashLog.w("WatchRelay", t); DuetBg.finish(); }
             send(c, node, ACK, r);
+            if (bg != null && bg.ok) {
+                String reply;
+                try { reply = DuetBg.awaitReply(bg); } catch (Throwable t) { reply = null; CrashLog.w("WatchRelay", t); DuetBg.finish(); }
+                if (reply != null) {
+                    lastScreenReply = System.currentTimeMillis();
+                    send(c, node, REPLY, reply);
+                } else send(c, node, ACK, L.t("等不到 Claude 的回覆，請在手機上看。"));
+            }
         });
     }
 
@@ -194,6 +216,8 @@ public class WatchRelay extends WearableListenerService {
         if (!DUET.equals(sbn.getPackageName())) return;
         long last = prefs(c).getLong("last_ask", 0);
         if (System.currentTimeMillis() - last > FORWARD_MS) return;
+        if (BgDisplay.active && DuetBg.duetRoot() != null) return;   // 正在背景螢幕上讀回覆：不用再轉通知
+        if (System.currentTimeMillis() - lastScreenReply < 60_000) return;
         Notification n = sbn.getNotification();
         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
         String text = textOf(n);

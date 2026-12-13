@@ -2069,6 +2069,17 @@ final class LEn {
         m.put("連接器：沒在執行", "Connector: not running");
         m.put("連接器：關閉", "Connector: off");
         m.put("Claude（連接器）", "Claude (connector)");
+        m.put("已在背景送進 Claude Duet", "Sent to Claude Duet in the background");
+        m.put("找不到 Claude Duet 的輸入框", "Couldn't find Claude Duet's input box");
+        m.put("找不到 Claude Duet 的送出鍵", "Couldn't find Claude Duet's send button");
+        m.put("按了送出，但看不出有送出去", "Pressed send, but it doesn't look like it went out");
+        m.put("收到，正在背景送進 Claude Duet…", "Got it, sending to Claude Duet in the background…");
+        m.put("等不到 Claude 的回覆，請在手機上看。", "No reply from Claude yet; check on the phone.");
+        m.put("背景螢幕上看不到 Claude Duet", "Claude Duet didn't show up on the background screen");
+        m.put("背景螢幕建立失敗", "Couldn't create the background screen");
+        m.put("背景送出沒成功（", "Background send didn't work (");
+        m.put("（等太久，可能還沒寫完）", "(Waited too long; it may not be finished)");
+        m.put("），改用其他方式：", "), tried another way: ");
         m.put("送出時出錯：", "Error while sending: ");
         m.put("沒有收到文字。", "No text received.");
         m.put("這支手機沒有裝 Claude Duet。", "Claude Duet isn't installed on this phone.");

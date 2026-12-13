@@ -5,7 +5,8 @@
 ## 怎麼運作
 1. 手錶 `wear` 模組的 `AskActivity`：打開（或長按 Home 鍵叫出）就開始語音辨識，文字用 Wear OS Data Layer 的 `MessageClient` 傳給手機，路徑 `/vertex/ask`。
 2. 手機 `WatchRelay`（`WearableListenerService`）收到後：
-   - 先找 Claude Duet（`com.anthropic.aibo`）的通知上有沒有「回覆」按鈕（RemoteInput），有就直接用它送出，手機鎖著也能送；
+   - 有 root 和無障礙服務、背景螢幕沒被 AI 任務佔用時（`DuetBg`）：建立 root 背景螢幕，用「分享文字」（`ACTION_SEND` text/plain）在上面打開 Claude Duet，送出後每秒讀一次畫面，我們那句話之後的新文字連續 5 秒不變（而且沒有「停止」鈕）就當作 Claude 的回覆，用 `/vertex/reply` 傳回手錶，最後收掉背景螢幕。你的手機畫面不會動，Claude Duet 開在前面不發通知也沒關係；
+   - 不行才找 Claude Duet（`com.anthropic.aibo`）的通知上有沒有「回覆」按鈕（RemoteInput），有就直接用它送出，手機鎖著也能送；
    - 沒有就用 Vertex 的無障礙服務打開 Claude Duet、填進輸入框、按送出（手機要解鎖）。
    - 結果用 `/vertex/ack` 回報給手錶。
 3. 手錶問過之後 30 分鐘內，Claude Duet 的新通知（Claude 的回覆）會經 `NotifListener` → `/vertex/reply` 轉給手錶；手錶畫面沒開著就發一則手錶通知。
