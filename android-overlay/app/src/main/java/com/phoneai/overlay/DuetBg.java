@@ -33,57 +33,97 @@ final class DuetBg {
         Sent(boolean ok, String note, Set<String> before, String text) { this.ok = ok; this.note = note; this.before = before; this.text = text; }
     }
 
-    /** 現在能不能用背景螢幕送（不會卡住太久；在背景執行緒呼叫）。 */
+    /** 現在能不能用這個做法送（不會卡住太久；在背景執行緒呼叫）。背景螢幕正被 AI 任務用著時不碰它。 */
     static boolean usable(Context c) {
-        return RippleAccessibilityService.instance != null && Root.available() && !BgDisplay.active && !AgentLoop.busy();
+        return RippleAccessibilityService.instance != null && Root.available() && !BgDisplay.active && !AgentLoop.busy() && display < 0;
     }
 
-    /** 建立背景螢幕、用分享打開 Claude Duet、送出。成功時背景螢幕保持開著，讀完回覆後呼叫 finish()。 */
+    static volatile int display = -1;         // 這次在哪個螢幕上操作 Claude Duet（0 = 主螢幕）；-1 = 沒在用
+    static volatile boolean reading;          // 正在畫面上等 Claude 的回覆（通知那邊就不用再轉）
+    static final String SHARE_LABEL = "(?s).*(從其他應用程式分享|从其他应用程序分享|從其他應用程式|Shared from|Share from).*";
+
+    /**
+     * 用分享把文字送進 Claude Duet 並按送出。分享進去的字不會進輸入框，而是變成輸入框上方一張「從其他應用程式分享」的卡片，按送出箭頭就送出。
+     * 你正開著 Claude Duet：直接在主螢幕上送（看得到，但不搶別的畫面）。
+     * 不然：先把 Claude Duet 關掉（它本來開在主螢幕上的話，系統會把整個 App 拉回主螢幕，不會在背景螢幕另開一個），再在背景螢幕上打開。
+     * 成功時呼叫端接著 awaitReply()；失敗時已經收好。
+     */
     static Sent send(Context c, String text) {
-        if (!BgDisplay.start(c, DUET)) return new Sent(false, L.t("背景螢幕建立失敗"), null, text);
-        int vd = BgDisplay.id;
-        String share = Maintenance.suRun("cmd package query-activities --brief -a android.intent.action.SEND -t text/plain " + DUET + " 2>/dev/null");
-        String comp = null;
-        if (share != null) for (String line : share.split("\n")) {
-            line = line.trim();
-            if (line.startsWith(DUET + "/")) { comp = line; break; }
-        }
-        if (comp != null) {
-            Maintenance.suRun("am start --display " + vd + " -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT " + quote(text) + " -n " + comp);
+        String comp = shareComponent();
+        if (comp == null) return new Sent(false, L.t("Claude Duet 不接受分享文字"), null, text);
+        boolean front = userIsInDuet(c);
+        int vd;
+        if (front) {
+            vd = 0;
         } else {
-            Maintenance.suRun(BgDisplay.launch(DUET, vd));
+            Maintenance.suRun("am force-stop " + DUET);
+            if (!BgDisplay.start(c, DUET)) return new Sent(false, L.t("背景螢幕建立失敗"), null, text);
+            vd = BgDisplay.id;
         }
+        display = vd;
+        // 0x18000000 = NEW_TASK | MULTIPLE_TASK：開一個新的 Claude Duet，不要把主螢幕上那個拉過來
+        Maintenance.suRun("am start --display " + vd + (front ? "" : " -f 0x18000000") + " -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT " + quote(text) + " -n " + comp);
 
+        String key = keyOf(text);
         AccessibilityNodeInfo root = null;
-        for (int i = 0; i < 40 && root == null; i++) { sleep(250); root = duetRoot(); }
-        if (root == null) { finish(); return new Sent(false, L.t("背景螢幕上看不到 Claude Duet"), null, text); }
-        sleep(1200);   // 等畫面和分享進來的文字就緒
-
+        boolean card = false;
+        for (int i = 0; i < 48 && !card; i++) {   // 最多等 12 秒：App 打開、分享卡片出現
+            sleep(250);
+            root = duetRoot();
+            if (root == null) continue;
+            List<String> t = texts(root);
+            card = anyMatches(t, SHARE_LABEL) || containsKey(t, key);
+        }
+        if (root == null) { finish(); return new Sent(false, front ? L.t("Claude Duet 沒有出現") : L.t("背景螢幕上看不到 Claude Duet"), null, text); }
+        if (!card) {
+            // 這個版本的 Claude Duet 沒有出現分享卡片：改成填進輸入框
+            boolean typed = false;
+            for (int i = 0; i < 3 && !typed; i++) { typed = RippleAccessibilityService.setFocusedText(text, false); if (!typed) sleep(500); }
+            if (!typed) { finish(); return new Sent(false, L.t("分享的字沒出現，也找不到輸入框"), null, text); }
+            sleep(400);
+        }
+        sleep(300);
         root = duetRoot();
         Set<String> before = new HashSet<>(texts(root));
-        String key = keyOf(text);
-        String inInput = RippleAccessibilityService.focusedInputText();
-        boolean alreadySent = (inInput == null || inInput.isEmpty()) && containsKey(texts(root), key);
-        if (!alreadySent) {
-            if (inInput == null || !inInput.contains(key)) {
-                boolean typed = false;
-                for (int i = 0; i < 3 && !typed; i++) { typed = RippleAccessibilityService.setFocusedText(text, false); if (!typed) sleep(500); }
-                if (!typed) { finish(); return new Sent(false, L.t("找不到 Claude Duet 的輸入框"), null, text); }
-                sleep(400);
-            }
-            boolean pressed = clickSend(duetRoot()) || RippleAccessibilityService.imeEnter();
-            if (!pressed) { finish(); return new Sent(false, L.t("找不到 Claude Duet 的送出鍵"), null, text); }
-        }
-        // 確認送出：輸入框清空，或畫面上出現我們的話
+        if (!clickSend(root) && !RippleAccessibilityService.imeEnter()) { finish(); return new Sent(false, L.t("找不到 Claude Duet 的送出鍵"), null, text); }
+
+        // 確認送出：分享卡片不見了（或輸入框清空），而且我們的話還在畫面上（變成一則訊息）
         boolean confirmed = false;
-        for (int i = 0; i < 20 && !confirmed; i++) {
+        for (int i = 0; i < 30 && !confirmed; i++) {
             sleep(300);
-            String now = RippleAccessibilityService.focusedInputText();
-            confirmed = (now != null && !now.contains(key)) || containsKey(texts(duetRoot()), key);
+            AccessibilityNodeInfo r = duetRoot();
+            if (r == null) continue;
+            List<String> t = texts(r);
+            if (card) confirmed = !anyMatches(t, SHARE_LABEL) && containsKey(t, key);
+            else {
+                String now = RippleAccessibilityService.focusedInputText();
+                confirmed = (now == null || !now.contains(key)) && containsKey(t, key);
+            }
         }
         if (!confirmed) { finish(); return new Sent(false, L.t("按了送出，但看不出有送出去"), null, text); }
+        reading = true;
         String where = title(duetRoot());
-        return new Sent(true, L.t("已在背景送進 Claude Duet") + (where.isEmpty() ? "。" : "（" + where + "）。"), before, text);
+        String how = front ? L.t("已送進 Claude Duet") : L.t("已在背景送進 Claude Duet");
+        return new Sent(true, how + (where.isEmpty() ? "。" : "（" + where + "）。"), before, text);
+    }
+
+    /** Claude Duet 接收分享文字的畫面（套件/類別）；沒有回 null。 */
+    static String shareComponent() {
+        String out = Maintenance.suRun("cmd package query-activities --brief -a android.intent.action.SEND -t text/plain " + DUET + " 2>/dev/null");
+        if (out != null) for (String line : out.split("\n")) {
+            line = line.trim();
+            if (line.startsWith(DUET + "/")) return line;
+        }
+        return null;
+    }
+
+    /** 你現在正開著 Claude Duet（螢幕亮著、沒鎖、它在主螢幕最前面）。 */
+    static boolean userIsInDuet(Context c) {
+        android.app.KeyguardManager km = c.getSystemService(android.app.KeyguardManager.class);
+        android.os.PowerManager pm = c.getSystemService(android.os.PowerManager.class);
+        if (km != null && km.isKeyguardLocked()) return false;
+        if (pm != null && !pm.isInteractive()) return false;
+        return DUET.equals(RippleAccessibilityService.foregroundPackage());
     }
 
     /** 等 Claude 寫完回覆，回傳回覆文字；等不到回 null。結束後收掉背景螢幕。 */
@@ -113,19 +153,24 @@ final class DuetBg {
         }
     }
 
+    /** 收尾：用的是背景螢幕就收掉（上面的 Claude Duet 一起消失）；主螢幕的不動。 */
     static void finish() {
-        try { BgDisplay.stop(); } catch (Throwable ignored) { }
+        reading = false;
+        int d = display;
+        display = -1;
+        if (d > 0) try { BgDisplay.stop(); } catch (Throwable ignored) { }
     }
 
     // ---------- 讀畫面 ----------
 
-    /** 背景螢幕上 Claude Duet 的視窗根節點；沒有回 null。 */
+    /** 這次操作的螢幕上 Claude Duet 的視窗根節點；沒有回 null。 */
     static AccessibilityNodeInfo duetRoot() {
         RippleAccessibilityService s = RippleAccessibilityService.instance;
-        if (s == null || !BgDisplay.active) return null;
+        int d = display;
+        if (s == null || d < 0) return null;
         try {
             android.util.SparseArray<List<AccessibilityWindowInfo>> all = s.getWindowsOnAllDisplays();
-            List<AccessibilityWindowInfo> wins = all == null ? null : all.get(BgDisplay.id);
+            List<AccessibilityWindowInfo> wins = all == null ? null : all.get(d);
             if (wins == null) return null;
             for (AccessibilityWindowInfo w : wins) {
                 if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
@@ -228,7 +273,7 @@ final class DuetBg {
             if (n == null) continue;
             CharSequence d = n.getContentDescription(), t = n.getText();
             String label = (d == null ? "" : d.toString()) + " " + (t == null ? "" : t.toString());
-            if (n.isVisibleToUser() && n.isEnabled() && label.matches("(?is).*(send|傳送|送出|发送|傳出).*") && label.trim().length() <= 30) {
+            if (n.isVisibleToUser() && n.isEnabled() && label.matches("(?is).*(send|submit|傳送|送出|发送|傳出|提交).*") && !label.matches("(?s).*(從其他|分享).*") && label.trim().length() <= 30) {
                 AccessibilityNodeInfo target = n;
                 while (target != null && !target.isClickable()) target = target.getParent();
                 if (target != null) {
@@ -238,7 +283,38 @@ final class DuetBg {
             }
             for (int i = 0; i < n.getChildCount(); i++) q.add(n.getChild(i));
         }
+        if (best == null) best = rightOfMic(root);   // 送出鈕沒有文字標籤：取麥克風右邊那顆
         return best != null && best.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+    }
+
+    /** 跟麥克風（語音輸入）鈕同一列、在它右邊最近的可點元件。 */
+    static AccessibilityNodeInfo rightOfMic(AccessibilityNodeInfo root) {
+        List<AccessibilityNodeInfo> clickable = new ArrayList<>();
+        AccessibilityNodeInfo mic = null;
+        ArrayDeque<AccessibilityNodeInfo> q = new ArrayDeque<>();
+        q.add(root);
+        int visited = 0;
+        while (!q.isEmpty() && visited++ < 4000) {
+            AccessibilityNodeInfo n = q.poll();
+            if (n == null) continue;
+            if (n.isVisibleToUser() && n.isClickable()) {
+                clickable.add(n);
+                CharSequence d = n.getContentDescription(), t = n.getText();
+                String label = (d == null ? "" : d.toString()) + " " + (t == null ? "" : t.toString());
+                if (label.matches("(?is).*(mic|voice|dictat|語音|语音|麥克風|麦克风|聽寫|听写).*")) mic = n;
+            }
+            for (int i = 0; i < n.getChildCount(); i++) q.add(n.getChild(i));
+        }
+        if (mic == null) return null;
+        Rect m = new Rect(), r = new Rect();
+        mic.getBoundsInScreen(m);
+        AccessibilityNodeInfo best = null;
+        int bestLeft = Integer.MAX_VALUE;
+        for (AccessibilityNodeInfo n : clickable) {
+            n.getBoundsInScreen(r);
+            if (Math.abs(r.centerY() - m.centerY()) <= m.height() / 2 && r.left >= m.right - 2 && r.left < bestLeft) { bestLeft = r.left; best = n; }
+        }
+        return best;
     }
 
     // ---------- 小工具 ----------
@@ -247,6 +323,11 @@ final class DuetBg {
     static String keyOf(String text) {
         String t = text == null ? "" : text.trim().replace('\n', ' ');
         return t.length() > 20 ? t.substring(0, 20) : t;
+    }
+
+    static boolean anyMatches(List<String> all, String regex) {
+        for (String v : all) if (v.matches(regex)) return true;
+        return false;
     }
 
     static boolean containsKey(List<String> all, String key) {

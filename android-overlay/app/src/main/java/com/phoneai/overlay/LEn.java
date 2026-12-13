@@ -2069,6 +2069,12 @@ final class LEn {
         m.put("連接器：沒在執行", "Connector: not running");
         m.put("連接器：關閉", "Connector: off");
         m.put("Claude（連接器）", "Claude (connector)");
+        m.put("Claude Duet 不接受分享文字", "Claude Duet doesn't accept shared text");
+        m.put("Claude Duet 沒有出現", "Claude Duet didn't show up");
+        m.put("Claude Duet 現在沒有可以回覆的通知，而 Vertex 的無障礙服務沒開，所以送不出去。", "Claude Duet has no notification to reply to right now, and Vertex's accessibility service is off, so it couldn't be sent.");
+        m.put("分享的字沒出現，也找不到輸入框", "The shared text didn't appear and the input box couldn't be found");
+        m.put("已送進 Claude Duet", "Sent to Claude Duet");
+        m.put("沒送出：Claude Duet 現在沒有可以回覆的通知。", "Not sent: Claude Duet has no notification to reply to right now.");
         m.put("已在背景送進 Claude Duet", "Sent to Claude Duet in the background");
         m.put("找不到 Claude Duet 的輸入框", "Couldn't find Claude Duet's input box");
         m.put("找不到 Claude Duet 的送出鍵", "Couldn't find Claude Duet's send button");

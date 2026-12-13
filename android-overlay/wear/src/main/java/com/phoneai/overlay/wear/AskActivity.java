@@ -65,14 +65,14 @@ public class AskActivity extends Activity {
         buildUi();
         if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, REQ_PERM);
-        if (saved == null && wantsListen(getIntent())) listen();
+        if (saved == null && wantsListen(getIntent())) { Store.newSession(this); listen(); }
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (wantsListen(intent)) listen();
+        if (wantsListen(intent)) { Store.newSession(this); listen(); }
     }
 
     private static boolean wantsListen(Intent i) {

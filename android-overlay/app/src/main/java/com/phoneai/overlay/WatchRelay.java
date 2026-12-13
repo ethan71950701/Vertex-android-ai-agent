@@ -34,7 +34,6 @@ import java.util.concurrent.TimeUnit;
  * 手錶用 Wear OS Data Layer 的 MessageClient 把講的話傳來（路徑 /vertex/ask），這裡把文字送進 Claude Duet：
  *   1. 有 root 和無障礙服務：在背景螢幕上用分享打開 Claude Duet 送出，直接讀回覆（DuetBg，你的畫面不動）；
  *   2. 不行就找 Claude Duet 通知上的「回覆」按鈕（RemoteInput），手機鎖著也能送；
- *   3. 再不行就用無障礙服務打開 Claude Duet、填進輸入框、按送出（手機要解鎖）。
  * 結果用 /vertex/ack 回給手錶；之後 30 分鐘內 Claude Duet 的新通知（Claude 的回覆）用 /vertex/reply 轉給手錶顯示。
  * 只有同一把金鑰簽名、同一個套件名稱的手錶 App 才收得到／傳得進來（Data Layer 的規定），所以不用另外配對。
  */
@@ -93,26 +92,9 @@ public class WatchRelay extends WearableListenerService {
         String viaNotif = replyByNotification(c, text);
         if (viaNotif != null) return viaNotif;
 
-        // 退路：打開 Claude Duet 打字送出（手機要解鎖、無障礙服務要開）
-        if (RippleAccessibilityService.instance == null) return L.t("Claude Duet 現在沒有可以回覆的通知，而 Vertex 的無障礙服務沒開，所以沒辦法打開 App 幫你打字。");
-        KeyguardManager km = c.getSystemService(KeyguardManager.class);
-        PowerManager pm = c.getSystemService(PowerManager.class);
-        if (km != null && km.isKeyguardLocked()) return L.t("手機鎖著，而且 Claude Duet 沒有可以回覆的通知，所以送不出去。解鎖手機後再講一次。");
-        if (pm != null && !pm.isInteractive() && Root.available()) Maintenance.suRun("input keyevent KEYCODE_WAKEUP");
-        if (!Phone.launch(c, DUET)) return L.t("打不開 Claude Duet。");
-        boolean front = false;
-        for (int i = 0; i < 25 && !front; i++) {
-            sleep(200);
-            front = DUET.equals(RippleAccessibilityService.foregroundPackage());
-        }
-        if (!front) return L.t("Claude Duet 沒有跑到前景，沒送出。");
-        sleep(700);
-        boolean typed = false;
-        for (int i = 0; i < 3 && !typed; i++) { typed = RippleAccessibilityService.setFocusedText(text, false); if (!typed) sleep(500); }
-        if (!typed) return L.t("找不到 Claude Duet 的輸入框，沒送出。");
-        sleep(400);
-        if (clickSend() || RippleAccessibilityService.imeEnter()) return L.t("已打開 Claude Duet 幫你送出。");
-        return L.t("字已經打進 Claude Duet，但找不到送出鍵，請在手機上按一下送出。");
+        // 以前這裡會把 Claude Duet 叫到主螢幕前面打字送出：會搶你的畫面，而且 Claude Duet 的輸入框讀不到，拿掉了
+        if (RippleAccessibilityService.instance == null) return L.t("Claude Duet 現在沒有可以回覆的通知，而 Vertex 的無障礙服務沒開，所以送不出去。");
+        return L.t("沒送出：Claude Duet 現在沒有可以回覆的通知。");
     }
 
     /** 用 Claude Duet 最新一則有「回覆」按鈕的通知送出；沒有這種通知回 null。 */
@@ -176,47 +158,12 @@ public class WatchRelay extends WearableListenerService {
         return sb.length() == 0 ? "Claude Duet 目前沒有通知" : sb.toString().trim();
     }
 
-    /** 在 Claude Duet 的畫面上找「送出」鈕並按下（最靠下的那個）。 */
-    private static boolean clickSend() {
-        RippleAccessibilityService s = RippleAccessibilityService.instance;
-        if (s == null) return false;
-        List<AccessibilityWindowInfo> wins;
-        try { wins = s.getWindows(); } catch (Exception e) { return false; }
-        if (wins == null) return false;
-        AccessibilityNodeInfo best = null;
-        int bestTop = -1;
-        android.graphics.Rect r = new android.graphics.Rect();
-        for (AccessibilityWindowInfo w : wins) {
-            AccessibilityNodeInfo root = w.getRoot();
-            if (root == null || !DUET.equals(String.valueOf(root.getPackageName()))) continue;
-            java.util.ArrayDeque<AccessibilityNodeInfo> q = new java.util.ArrayDeque<>();
-            q.add(root);
-            int visited = 0;
-            while (!q.isEmpty() && visited++ < 3000) {
-                AccessibilityNodeInfo n = q.poll();
-                if (n == null) continue;
-                CharSequence d = n.getContentDescription(), t = n.getText();
-                String label = (d == null ? "" : d.toString()) + " " + (t == null ? "" : t.toString());
-                if (n.isVisibleToUser() && n.isEnabled() && label.matches("(?is).*(send|傳送|送出|发送|傳出).*") && label.trim().length() <= 30) {
-                    AccessibilityNodeInfo target = n;
-                    while (target != null && !target.isClickable()) target = target.getParent();
-                    if (target != null) {
-                        target.getBoundsInScreen(r);
-                        if (r.top > bestTop) { bestTop = r.top; best = target; }
-                    }
-                }
-                for (int i = 0; i < n.getChildCount(); i++) q.add(n.getChild(i));
-            }
-        }
-        return best != null && best.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-    }
-
     /** NotifListener 收到新通知時呼叫：手錶剛問過，就把 Claude Duet 的新內容（Claude 的回覆）轉給手錶。 */
     static void onNotificationPosted(Context c, StatusBarNotification sbn) {
         if (!DUET.equals(sbn.getPackageName())) return;
         long last = prefs(c).getLong("last_ask", 0);
         if (System.currentTimeMillis() - last > FORWARD_MS) return;
-        if (BgDisplay.active && DuetBg.duetRoot() != null) return;   // 正在背景螢幕上讀回覆：不用再轉通知
+        if (DuetBg.reading) return;   // 正在畫面上讀回覆：不用再轉通知
         if (System.currentTimeMillis() - lastScreenReply < 60_000) return;
         Notification n = sbn.getNotification();
         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;

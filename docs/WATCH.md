@@ -5,9 +5,8 @@
 ## 怎麼運作
 1. 手錶 `wear` 模組的 `AskActivity`：打開（或長按 Home 鍵叫出）就開始語音辨識，文字用 Wear OS Data Layer 的 `MessageClient` 傳給手機，路徑 `/vertex/ask`。
 2. 手機 `WatchRelay`（`WearableListenerService`）收到後：
-   - 有 root 和無障礙服務、背景螢幕沒被 AI 任務佔用時（`DuetBg`）：建立 root 背景螢幕，用「分享文字」（`ACTION_SEND` text/plain）在上面打開 Claude Duet，送出後每秒讀一次畫面，我們那句話之後的新文字連續 5 秒不變（而且沒有「停止」鈕）就當作 Claude 的回覆，用 `/vertex/reply` 傳回手錶，最後收掉背景螢幕。你的手機畫面不會動，Claude Duet 開在前面不發通知也沒關係；
+   - 有 root 和無障礙服務、背景螢幕沒被 AI 任務佔用時（`DuetBg`）：用「分享文字」（`ACTION_SEND` text/plain）打開 Claude Duet。分享進去的字不會進輸入框，而是輸入框上方一張「從其他應用程式分享」的卡片，直接按送出箭頭（找不到文字標籤就按麥克風右邊那顆）。你正開著 Claude Duet 就在主螢幕上送；不然先 `am force-stop` Claude Duet（它本來開在主螢幕的話，系統會把整個 App 拉回主螢幕，不會在背景螢幕另開），再在 root 背景螢幕上打開。送出後每秒讀一次畫面，我們那句話之後的新文字連續 5 秒不變（而且沒有「停止」鈕）就當作 Claude 的回覆，用 `/vertex/reply` 傳回手錶，最後收掉背景螢幕；
    - 不行才找 Claude Duet（`com.anthropic.aibo`）的通知上有沒有「回覆」按鈕（RemoteInput），有就直接用它送出，手機鎖著也能送；
-   - 沒有就用 Vertex 的無障礙服務打開 Claude Duet、填進輸入框、按送出（手機要解鎖）。
    - 結果用 `/vertex/ack` 回報給手錶。
 3. 手錶問過之後 30 分鐘內，Claude Duet 的新通知（Claude 的回覆）會經 `NotifListener` → `/vertex/reply` 轉給手錶；手錶畫面沒開著就發一則手錶通知。
 
@@ -22,3 +21,6 @@ Data Layer 只讓「同一個套件名稱、同一把簽名金鑰」的手機 Ap
 
 ## 安裝到手錶（adb over Wi-Fi）
 見 Release 說明或使用者教學：手錶開「開發人員選項 → ADB 偵錯、無線偵錯」，手機上用 Termux 的 adb 配對後 `adb install VertexWatch.apk`。
+
+## 手錶上的紀錄
+每次打開（或長按叫出）只留這次的對話；上一句還在等回覆（3 分鐘內）就先留著。點 Claude 回覆的通知打開不會清。

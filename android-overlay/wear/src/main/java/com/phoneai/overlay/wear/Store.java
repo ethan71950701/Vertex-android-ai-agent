@@ -32,4 +32,22 @@ final class Store {
         p(c).edit().remove("items").apply();
         c.sendBroadcast(new android.content.Intent(CHANGED).setPackage(c.getPackageName()));
     }
+
+    /**
+     * 每次打開 App 只留這次的對話：清掉以前的紀錄。
+     * 例外：上一句還在等 Claude 回（最後一則不是 Claude 的回覆，而且是 3 分鐘內講的），就先留著，回覆到了才看得到。
+     */
+    static synchronized void newSession(Context c) {
+        JSONArray a = all(c);
+        long lastMe = 0;
+        boolean answered = false;
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o == null) continue;
+            if ("me".equals(o.optString("k"))) { lastMe = o.optLong("at"); answered = false; }
+            else if ("claude".equals(o.optString("k"))) answered = true;
+        }
+        if (lastMe > 0 && !answered && System.currentTimeMillis() - lastMe < 3 * 60 * 1000L) return;
+        clear(c);
+    }
 }
