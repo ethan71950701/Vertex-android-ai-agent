@@ -12,7 +12,7 @@ PhoneAI-MCP.exe（windows-transfer/run_mcp.py → phoneai_transfer/mcp_bridge.py
    │ 互傳檔案的連線：POST /v1/mcp?size=N，配對過的長期金鑰簽章、本文與回應 AES-GCM 加密
 手機 TransferServer → RemoteControl（Android）→ McpServerCore（純 Java：initialize、tools/list、tools/call）
 ```
-- 不另外開 HTTP 埠、不需要公開網址：區網或 Tailscale，跟互傳檔案一樣。claude.ai 網頁版的遠端連接器（要公開 HTTPS＋OAuth）**沒做**。
+- 不另外開 HTTP 埠、不需要公開網址：區網或 Tailscale，跟互傳檔案一樣。claude.ai 網頁版、手機 App 用的遠端連接器（公開 HTTPS＋OAuth）另外做了，見 [`CLAUDE_CONNECTOR.md`](CLAUDE_CONNECTOR.md)。
 - 工具清單在手機上；電腦端只轉送。`initialize`／`ping` 電腦端自己回（手機睡著也能先接上）；`tools/list` 成功一次就存在 `%APPDATA%\PhoneAI互傳\mcp_tools_<手機編號>.json`，之後手機連不上時先給這份。
 - 電腦端不寫 `config.json`（視窗版可能同時開著）。
 

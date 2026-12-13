@@ -23,19 +23,23 @@ import java.util.concurrent.ConcurrentHashMap;
  * ③每次遠端動作都記進互傳紀錄，並跳一則通知，上面有「停止遠端操作」（直接關掉開關，正在跑的任務也停）。
  * ④受保護的 App（銀行、支付、密碼管理）與登入頁：先在手機上問；點到看起來敏感的按鈕（付款、傳送、刪除…）每次都問；
  * 輸入框有字時按 Enter（可能送出訊息）要問。確認框沒回應＝不同意。
+ * Claude 連接器（ClaudeConnector／ConnectorServer，經通道從網路連進來、OAuth 驗證）也走這裡，對方編號是 CONNECTOR，
+ * 開關、停止鍵與同意紀錄跟電腦的分開，確認規則完全一樣。
  */
 final class RemoteControl {
     private RemoteControl() { }
 
     static final String PREF = "remote_mcp_on";
     static final String ACTION_OFF = "com.phoneai.overlay.REMOTE_MCP_OFF";
+    /** Claude 連接器的對方編號（不是配對的裝置）。 */
+    static final String CONNECTOR = "claude-connector";
     private static final String CHANNEL = "remote_mcp";
     private static final int NOTIF_ID = 7303;
     private static final long APPROVAL_MS = 10 * 60_000L;   // 「不再問」的有效時間（對同一台電腦、同一類）
 
     /** 對方編號|類別（套件名稱、enter）→ 同意到什麼時候。 */
     private static final Map<String, Long> APPROVED = new ConcurrentHashMap<>();
-    private static volatile boolean remoteTask;   // 正在跑遠端叫的 run_task
+    private static volatile String remoteTask;   // 正在跑遠端叫的 run_task：是誰叫的（沒有＝null）
 
     private static SharedPreferences cfg(Context c) { return c.getSharedPreferences("cfg", Context.MODE_PRIVATE); }
 
@@ -52,7 +56,7 @@ final class RemoteControl {
             else TransferService.start(c);
             TransferStore.log(c, L.t("已開啟：讓電腦遠端操作這支手機"));
         } else {
-            if (remoteTask) AgentLoop.cancel();
+            stopTaskOf(null);
             cancelNotice(c);
             TransferStore.log(c, L.t("已關閉：讓電腦遠端操作這支手機"));
         }
@@ -61,19 +65,40 @@ final class RemoteControl {
 
     /** 伺服器收到一則 MCP 訊息（已驗證的對方）。遠端操作沒開回 null。 */
     static String handle(Context c, String peer, String body) {
-        if (!enabled(c)) return null;
+        if (CONNECTOR.equals(peer) || !enabled(c)) return null;
         return McpServerCore.handle(body, peer, (p, name, args) -> call(c, p, name, args));
     }
 
+    /** Claude 連接器送來一則 MCP 訊息（OAuth 已驗過）。連接器沒開回 null。 */
+    static String handleConnector(Context c, String body) {
+        if (!ClaudeConnector.enabled(c)) return null;
+        return McpServerCore.handle(body, CONNECTOR, (p, name, args) -> call(c, CONNECTOR, name, args));
+    }
+
+    /** 這個對方的開關開著嗎（電腦看「讓已配對的電腦遠端操作」，連接器看自己的開關）。 */
+    private static boolean on(Context c, String peer) { return CONNECTOR.equals(peer) ? ClaudeConnector.enabled(c) : enabled(c); }
+
+    /** 停掉遠端叫的任務：peer＝只停連接器叫的（CONNECTOR）；null＝只停電腦叫的。 */
+    static void stopTaskOf(String peer) {
+        String t = remoteTask;
+        if (t == null) return;
+        if (CONNECTOR.equals(peer) == CONNECTOR.equals(t)) AgentLoop.cancel();
+    }
+
+    /** 清掉某個對方的「不再問」紀錄（開關重開時）。 */
+    static void forget(String peer) {
+        for (String k : APPROVED.keySet()) if (k.startsWith(peer + "|")) APPROVED.remove(k);
+    }
+
     private static McpServerCore.Result call(Context c, String peer, String name, JSONObject a) throws Exception {
-        if (!enabled(c)) return McpServerCore.Result.fail("Remote control was turned off on the phone.");
+        if (!on(c, peer)) return McpServerCore.Result.fail("Remote control was turned off on the phone.");
         // 手機上有確認框在等使用者回答：一律不執行。不然遠端可以從另一條連線點「是」，自己同意自己剛要求的敏感操作。
         if (ConfirmActivity.anyOpen()) return McpServerCore.Result.fail("The phone is waiting for the user to answer a confirmation. Wait for that answer, then try again.");
-        String who = TransferStore.nameOf(c, peer);
-        notice(c, who, what(name, a));
+        String who = CONNECTOR.equals(peer) ? L.t("Claude（連接器）") : TransferStore.nameOf(c, peer);
+        notice(c, peer, who, what(name, a));
         TransferStore.log(c, String.format(L.t("「%s」遠端操作：%s"), who, what(name, a)));
         if ("list_apps".equals(name)) return McpServerCore.Result.ok(listApps(c));
-        if ("run_task".equals(name)) return runTask(c, who, a.optString("task").trim());
+        if ("run_task".equals(name)) return runTask(c, peer, who, a.optString("task").trim());
         if (AgentLoop.busy()) return McpServerCore.Result.fail("The phone is busy with another automated task. Try again later.");
         BgDisplay.stopIfLingering();
 
@@ -147,15 +172,15 @@ final class RemoteControl {
         return bad ? McpServerCore.Result.fail(text) : McpServerCore.Result.ok(text);
     }
 
-    private static McpServerCore.Result runTask(Context c, String who, String task) {
+    private static McpServerCore.Result runTask(Context c, String peer, String who, String task) {
         if (AgentLoop.busy()) return McpServerCore.Result.fail("The phone is busy with another automated task. Try again later.");
         AgentLoop.Ui ui = new AgentLoop.Ui() {
             @Override public void hide() { }
-            @Override public void status(String text) { notice(c, who, "run_task：" + text); }
+            @Override public void status(String text) { notice(c, peer, who, "run_task：" + text); }
             @Override public boolean confirm(String msg) { return ConfirmActivity.ask(c, String.format(L.t("（「%s」遠端叫的任務）"), who) + msg); }
             @Override public int confirm3(String msg, boolean offerSkip) { return ConfirmActivity.askTri(c, String.format(L.t("（「%s」遠端叫的任務）"), who) + msg, offerSkip); }
         };
-        remoteTask = true;
+        remoteTask = peer;
         try {
             String open = null, macroTask = null;
             try {   // 跟定時自動操作一樣：先用路由判斷要開哪個 App
@@ -163,10 +188,10 @@ final class RemoteControl {
                 if (d != null && Router.AGENT.equals(d.kind)) { open = Router.isSystemInfoQuestion(task) ? null : d.openPkg; macroTask = d.macroTask; }
             } catch (Throwable ignored) { }
             String res = AgentLoop.run(c, task, ui, open, macroTask);
-            if (!enabled(c)) return McpServerCore.Result.fail("Stopped: remote control was turned off on the phone. " + (res == null ? "" : res));
+            if (!on(c, peer)) return McpServerCore.Result.fail("Stopped: remote control was turned off on the phone. " + (res == null ? "" : res));
             return McpServerCore.Result.ok(res == null || res.trim().isEmpty() ? "Done (no text result)." : res);
         } finally {
-            remoteTask = false;
+            remoteTask = null;
         }
     }
 
@@ -256,11 +281,12 @@ final class RemoteControl {
     }
 
     /** 「某某正在遠端操作」通知，附「停止遠端操作」；一分鐘沒有新動作就自己消失。 */
-    private static void notice(Context c, String who, String what) {
+    private static void notice(Context c, String peer, String who, String what) {
         try {
             NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
             nm.createNotificationChannel(new NotificationChannel(CHANNEL, L.t("遠端操作"), NotificationManager.IMPORTANCE_DEFAULT));
-            PendingIntent off = PendingIntent.getService(c, 31, new Intent(c, TransferService.class).setAction(ACTION_OFF),
+            PendingIntent off = CONNECTOR.equals(peer) ? ClaudeConnector.offIntent(c)
+                    : PendingIntent.getService(c, 31, new Intent(c, TransferService.class).setAction(ACTION_OFF),
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             Notification n = new Notification.Builder(c, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_view)
                     .setContentTitle(String.format(L.t("「%s」正在遠端操作這支手機"), who))
@@ -273,7 +299,7 @@ final class RemoteControl {
         } catch (Throwable ignored) { }
     }
 
-    private static void cancelNotice(Context c) {
+    static void cancelNotice(Context c) {
         try {
             ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(NOTIF_ID);
         } catch (Throwable ignored) { }

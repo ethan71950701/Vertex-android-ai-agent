@@ -80,6 +80,16 @@
                 android:value="Serves files to the user's own paired devices on the local network at the user's request." />
         </service>
 
+        <!-- Claude 連接器（MCP）：只聽 127.0.0.1，使用者在「設定 → 執行任務時」開啟才會啟動。 -->
+        <service
+            android:name=".ConnectorService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Local MCP server on 127.0.0.1 that lets the user's own Claude account control this phone after the user turns it on and approves each connection with a code." />
+        </service>
+
         <!-- 實驗：FCM 喚醒（FcmLab）。 -->
         <service android:name=".FcmLabService" android:exported="false">
             <intent-filter>

@@ -2018,5 +2018,25 @@ final class LEn {
         m.put("大圖載入失敗：", "Couldn't load full image: ");
         m.put("圖片讀不出來", "Can't read the image");
         m.put("還沒連上對方", "Not connected to the other device yet");
+        m.put("Claude 連接器驗證碼", "Claude connector codes");
+        m.put("「%s」要求連線 Claude 連接器（已在通知顯示驗證碼）", "\"%s\" asked to connect through the Claude connector (code shown in a notification)");
+        m.put("在 %s 的授權頁輸入這組數字。不是你發起的就不要輸入", "Enter these digits on the %s sign-in page. If you didn't start this, don't enter it");
+        m.put("已撤銷 Claude 連接器的所有連線", "Revoked all Claude connector connections");
+        m.put("已開啟：Claude 連接器", "Turned on: Claude connector");
+        m.put("已關閉：Claude 連接器", "Turned off: Claude connector");
+        m.put("關閉連接器", "Turn off connector");
+        m.put("驗證碼 %s：「%s」要連線操作這支手機", "Code %s: \"%s\" wants to connect and control this phone");
+        m.put("Claude 連接器", "Claude connector");
+        m.put("Claude 連接器啟動失敗：", "Claude connector failed to start: ");
+        m.put("Claude 連接器已開啟", "Claude connector is on");
+        m.put("本機 127.0.0.1:%d，要用通道（cloudflared）開成 HTTPS 網址；到「設定 → 執行任務時」可以關閉", "Local 127.0.0.1:%d; expose it as an HTTPS URL with a tunnel (cloudflared). Turn it off in Settings → While a task runs");
+        m.put("在本機 127.0.0.1:8765 開 MCP 伺服器，用 Termux 的 cloudflared 開成 HTTPS 網址後，把「網址/mcp」加成 Claude 的自訂連接器。每次連線手機會跳通知顯示 6 位數驗證碼，要在授權頁輸入。付款、傳送、刪除、銀行 App、登入頁一律先在手機上問你。預設關", "Runs an MCP server on 127.0.0.1:8765. Expose it as an HTTPS URL with cloudflared in Termux, then add \"URL/mcp\" as a custom connector in Claude. Each connection shows a 6-digit code in a notification that you enter on the sign-in page. Payments, sending, deleting, banking apps and login pages always ask you on the phone first. Off by default");
+        m.put("已撤銷。Claude 下次要用時會重新連線並要你輸入驗證碼", "Revoked. Next time Claude will reconnect and ask you for a code");
+        m.put("撤銷所有連線", "Revoke all connections");
+        m.put("讓 Claude 透過連接器操作這支手機（MCP）", "Let Claude control this phone through a connector (MCP)");
+        m.put("連接器：執行中，本機 http://127.0.0.1:%d；已連線 %d 個", "Connector: running on http://127.0.0.1:%d; %d connected");
+        m.put("連接器：沒在執行", "Connector: not running");
+        m.put("連接器：關閉", "Connector: off");
+        m.put("Claude（連接器）", "Claude (connector)");
     }
 }
