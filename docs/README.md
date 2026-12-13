@@ -4,6 +4,8 @@
 |---|---|
 | [`APP_FUNCTIONS.md`](APP_FUNCTIONS.md) | Android 16 AppFunctions：怎麼用 `cmd app_function` 呼叫三星提醒（含實測出的參數格式）、時鐘有哪些函式、怎麼查欄位名稱 |
 | [`NO_ROOT.md`](NO_ROOT.md) | root／Shizuku／普通三種執行模式的對照表 |
+| [`MCP_SERVER.md`](MCP_SERVER.md) | 讓電腦上的 AI 工具（Claude Desktop／Code）經互傳連線操作手機 |
+| [`CLAUDE_CONNECTOR.md`](CLAUDE_CONNECTOR.md) | 讓 Claude 網頁版／手機 App 透過自訂連接器操作手機（本機伺服器＋通道＋OAuth 驗證碼） |
 | [`FILE_TRANSFER.md`](FILE_TRANSFER.md) | 裝置之間傳檔案的設計與安全底線（手機版與 Windows 版都已實作） |
 | [`PUBLISH_CHECKLIST.md`](PUBLISH_CHECKLIST.md) | 簽名金鑰（GitHub Secrets）設定與公開 repo 前的清查紀錄 |
 | [`VIDEO_PLAN.md`](VIDEO_PLAN.md) | 宣傳影片計畫 |

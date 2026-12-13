@@ -56,7 +56,10 @@ final class McpServerCore {
             a.put(tool("press_key", "Press a key: back, home or enter.",
                     obj().put("key", new JSONObject().put("type", "string").put("enum", new JSONArray().put("back").put("home").put("enter"))), new String[]{"key"}, false));
             a.put(tool("open_app", "Open an installed app by its name (as shown on the phone) or package name.",
-                    obj().put("name", str("App name or package name")), new String[]{"name"}, false));
+                    obj().put("name", str("App name or package name"))
+                            .put("background", bool("Open it on a hidden background screen instead of the user's real screen. The user keeps using their phone and watches your work in a small preview window. While the background screen is open, screen_read, screenshot, tap, swipe, type_text, press_key and open_app all act on it, not on the user's screen. It closes by itself about 2 minutes after your last call, or call close_background when done. Needs root.")),
+                    new String[]{"name"}, false));
+            a.put(tool("close_background", "Close the background screen opened with open_app background=true (the apps on it close too) and the preview window. Later calls act on the user's real screen again.", obj(), new String[]{}, false));
             a.put(tool("list_apps", "List installed apps (name and package).", obj(), new String[0], true));
             a.put(tool("run_task", "Let the phone's own agent do a whole task in natural language (e.g. 'turn on dark mode'). Waits until it finishes (can take minutes) and returns its result. Uses the phone's own AI key.",
                     obj().put("task", str("What to do, in the user's words")), new String[]{"task"}, false));

@@ -12,7 +12,7 @@ PhoneAI-MCP.exe（windows-transfer/run_mcp.py → phoneai_transfer/mcp_bridge.py
    │ 互傳檔案的連線：POST /v1/mcp?size=N，配對過的長期金鑰簽章、本文與回應 AES-GCM 加密
 手機 TransferServer → RemoteControl（Android）→ McpServerCore（純 Java：initialize、tools/list、tools/call）
 ```
-- 不另外開 HTTP 埠、不需要公開網址：區網或 Tailscale，跟互傳檔案一樣。claude.ai 網頁版的遠端連接器（要公開 HTTPS＋OAuth）**沒做**。
+- 不另外開 HTTP 埠、不需要公開網址：區網或 Tailscale，跟互傳檔案一樣。claude.ai 網頁版、手機 App 用的遠端連接器（公開 HTTPS＋OAuth）另外做了，見 [`CLAUDE_CONNECTOR.md`](CLAUDE_CONNECTOR.md)。
 - 工具清單在手機上；電腦端只轉送。`initialize`／`ping` 電腦端自己回（手機睡著也能先接上）；`tools/list` 成功一次就存在 `%APPDATA%\PhoneAI互傳\mcp_tools_<手機編號>.json`，之後手機連不上時先給這份。
 - 電腦端不寫 `config.json`（視窗版可能同時開著）。
 
@@ -26,7 +26,7 @@ PhoneAI-MCP.exe（windows-transfer/run_mcp.py → phoneai_transfer/mcp_bridge.py
 - `PhoneAI-MCP.exe` 跟 `PhoneAI.exe` 在同一個 Release（第一次出現在加了它之後的那一版）。`PhoneAI.exe --mcp` 還留著，但它是視窗程式＋單檔，Windows 上被用管線啟動時 stdio 可能接不上，用戶端看到「Connection closed」（2026-12-08 使用者回報）。CI 會用管線送 `initialize` 測兩個 exe，主控台版沒回應就不發布。
 
 ## 工具（座標 0～1000）
-`screen_read`（前景 App＋元件清單）、`screenshot`（JPEG）、`tap`、`long_press`、`swipe`、`type_text`、`press_key`（back／home／enter）、`open_app`、`list_apps`、`run_task`（交給手機自己的自動操作做完整個任務，用手機上的 API Key）。
+`screen_read`（前景 App＋元件清單）、`screenshot`（JPEG）、`tap`、`long_press`、`swipe`、`type_text`、`press_key`（back／home／enter）、`open_app`（可加 `background`：開在背景螢幕，使用者看預覽小窗，之後的動作都做在背景螢幕，最後一次呼叫後 2 分鐘自動收掉；要 root）、`close_background`、`list_apps`、`run_task`（交給手機自己的自動操作做完整個任務，用手機上的 API Key）。
 沒開放：shell、檔案（檔案用原本的互傳）、API Key、設定。
 
 ## 安全
