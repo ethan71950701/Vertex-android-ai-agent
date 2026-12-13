@@ -13,7 +13,7 @@
     </queries>
 
     <application
-        android:label="Vertex"
+        android:label="腕語"
         android:icon="@drawable/ic_vertex"
         android:allowBackup="false"
         android:theme="@android:style/Theme.DeviceDefault">
@@ -28,7 +28,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:taskAffinity=""
-            android:label="Vertex">
+            android:label="腕語">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

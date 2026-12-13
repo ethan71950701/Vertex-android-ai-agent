@@ -53,6 +53,7 @@ public class AskActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private ScrollView scroll;
     private LinearLayout list;
+    private TextView empty;
     private TextView status;
     private volatile long sentAt;
 
@@ -107,7 +108,7 @@ public class AskActivity extends Activity {
 
     private int dp(float v) { return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()); }
 
-    // 配色：深色暖色底、米白字、一個暖橘色重點色（Vertex 自己的，不用別家的標誌或圖示）
+    // 配色：深色暖色底、米白字、一個暖橘色重點色（腕語自己的，不用別家的標誌或圖示）
     static final int BG = 0xFF262624, SURFACE = 0xFF34332F, TEXT = 0xFFECE9E2, MUTED = 0xFF9C9A92, ACCENT = 0xFFC8794E;
 
     private void buildUi() {
@@ -132,50 +133,30 @@ public class AskActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.setPadding(side, (int) (w * 0.12f), side, (int) (w * 0.24f));
+        // 底部多留空間：打字列和麥克風鈕固定浮在下面，最後一則才不會被它擋住
+        col.setPadding(side, (int) (w * 0.12f), side, (int) (w * 0.36f));
 
-        TextView title = new TextView(this);
-        title.setText("Vertex");
-        title.setTextColor(TEXT);
-        title.setTextSize(17);
-        title.setTypeface(Typeface.create(Typeface.SERIF, Typeface.NORMAL));
-        title.setGravity(Gravity.CENTER);
-        col.addView(title);
-
-        TextView sub = new TextView(this);
-        sub.setText("想問什麼？");
-        sub.setTextColor(MUTED);
-        sub.setTextSize(11);
-        sub.setGravity(Gravity.CENTER);
-        col.addView(sub);
-
-        // 圓形麥克風鈕
-        android.widget.ImageView mic = new android.widget.ImageView(this);
-        mic.setImageResource(R.drawable.ic_mic);
-        mic.setScaleType(android.widget.ImageView.ScaleType.CENTER);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(ACCENT);
-        mic.setBackground(bg);
-        mic.setContentDescription("講話");
-        mic.setOnClickListener(v -> listen());
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(52), dp(52));
-        mlp.topMargin = dp(10);
-        mlp.bottomMargin = dp(8);
-        col.addView(mic, mlp);
-
-        status = new TextView(this);
-        status.setTextColor(MUTED);
-        status.setTextSize(11);
-        status.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.ITALIC));
-        status.setGravity(Gravity.CENTER);
-        status.setVisibility(View.GONE);
-        status.setPadding(0, 0, 0, dp(4));
-        col.addView(status);
+        empty = new TextView(this);
+        empty.setText("按麥克風說話\n或點左邊打字");
+        empty.setTextColor(TEXT);
+        empty.setTextSize(15);
+        empty.setLineSpacing(0, 1.2f);
+        empty.setGravity(Gravity.CENTER);
+        empty.setPadding(0, (int) (w * 0.26f), 0, 0);
+        col.addView(empty);
 
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         col.addView(list, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // 正在聽、傳給手機中：放在對話最下面（最新的地方）
+        status = new TextView(this);
+        status.setTextColor(MUTED);
+        status.setTextSize(11);
+        status.setGravity(Gravity.CENTER);
+        status.setVisibility(View.GONE);
+        status.setPadding(0, dp(6), 0, 0);
+        col.addView(status);
 
         TextView clear = new TextView(this);
         clear.setText("清除紀錄");
@@ -190,16 +171,76 @@ public class AskActivity extends Activity {
         clear.setBackground(cbg);
         clear.setOnClickListener(v -> Store.clear(this));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        clp.topMargin = dp(16);
+        clp.topMargin = dp(20);
         col.addView(clear, clp);
 
         scroll.addView(col);
-        setContentView(scroll);
+
+        // 底部固定一列：左邊「打字…」、右邊麥克風，捲到哪裡都按得到
+        android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+        root.setBackgroundColor(BG);
+        root.addView(scroll);
+
+        // 對話捲到底部時慢慢淡進底色，字才不會跟按鈕疊在一起
+        View fade = new View(this);
+        fade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{BG & 0x00FFFFFF, BG, BG}));
+        root.addView(fade, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT, (int) (w * 0.30f), Gravity.BOTTOM));
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView type = new TextView(this);
+        type.setText("打字…");
+        type.setTextColor(MUTED);
+        type.setTextSize(13);
+        type.setGravity(Gravity.CENTER_VERTICAL);
+        type.setPadding(dp(14), 0, dp(14), 0);
+        type.setSingleLine(true);
+        GradientDrawable tbg = new GradientDrawable();
+        tbg.setColor(SURFACE);
+        tbg.setCornerRadius(dp(22));
+        type.setBackground(tbg);
+        type.setContentDescription("打字");
+        type.setOnClickListener(v -> typeInstead());
+        bar.addView(type, new LinearLayout.LayoutParams((int) (w * 0.44f), dp(40)));
+
+        android.widget.ImageView mic = new android.widget.ImageView(this);
+        mic.setImageResource(R.drawable.ic_mic);
+        mic.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(ACCENT);
+        mic.setBackground(bg);
+        mic.setContentDescription("講話");
+        mic.setOnClickListener(v -> listen());
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        mlp.leftMargin = dp(6);
+        bar.addView(mic, mlp);
+
+        android.widget.FrameLayout.LayoutParams blp = new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        blp.bottomMargin = (int) (w * 0.10f);
+        root.addView(bar, blp);
+        setContentView(root);
+    }
+
+    /** 手機回報的送出結果分成幾種：送出中、送到了、要你自己按、失敗。失敗和要你按的才顯示文字。 */
+    static final int ACK_PROGRESS = 0, ACK_OK = 1, ACK_INFO = 2, ACK_FAIL = 3;
+
+    static int ackKind(String t) {
+        if (t.matches("(?s).*(沒送出|沒成功|出錯|找不到|無法|失敗|沒有收到|沒有裝|沒開|不接受|看不出|截不到|Failed|failed|Could not|couldn't).*")) return ACK_FAIL;
+        if (t.contains("按送出")) return ACK_INFO;
+        if (t.contains("正在") || t.endsWith("…")) return ACK_PROGRESS;
+        return ACK_OK;
     }
 
     private void render(boolean toBottom) {
         list.removeAllViews();
         JSONArray a = Store.all(this);
+        empty.setVisibility(a.length() == 0 ? View.VISIBLE : View.GONE);
         for (int i = 0; i < a.length(); i++) {
             JSONObject o = a.optJSONObject(i);
             if (o == null) continue;
@@ -220,11 +261,29 @@ public class AskActivity extends Activity {
                 tv.setPadding(dp(12), dp(8), dp(12), dp(8));
                 lp.gravity = Gravity.END;
                 lp.leftMargin = dp(16);
+                list.addView(tv, lp);
+                // 泡泡下面一個小記號：送出中「…」、送到「✓」，等 Claude 回覆時顯示「思考中」
+                String mark = markFor(a, i);
+                if (mark != null) {
+                    TextView m = new TextView(this);
+                    m.setText(mark);
+                    m.setTextColor(MUTED);
+                    m.setTextSize(10);
+                    LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    mp.gravity = Gravity.END;
+                    mp.topMargin = dp(2);
+                    mp.rightMargin = dp(6);
+                    list.addView(m, mp);
+                    if (mark.startsWith("✓")) list.addView(thinkingDots());   // Claude 還在想：三個跳動的小圓點
+                }
+                continue;
             } else if ("ack".equals(k)) {
-                // 手機的送出結果：小小的灰字
-                tv.setText("📱 " + t);
-                tv.setTextColor(MUTED);
-                tv.setTextSize(10);
+                int kind = ackKind(t);
+                if (kind == ACK_PROGRESS || kind == ACK_OK) continue;   // 正常的狀態只用泡泡下的小記號表示
+                // 失敗或要你自己按：才顯示文字
+                tv.setText((kind == ACK_FAIL ? "⚠ " : "ⓘ ") + t);
+                tv.setTextColor(kind == ACK_FAIL ? 0xFFE8A08A : MUTED);
+                tv.setTextSize(11);
                 lp.width = LinearLayout.LayoutParams.MATCH_PARENT;
                 tv.setGravity(Gravity.CENTER);
                 lp.topMargin = dp(4);
@@ -235,8 +294,6 @@ public class AskActivity extends Activity {
                 tv.setTextSize(14);
                 tv.setTypeface(Typeface.create(Typeface.SERIF, Typeface.NORMAL));
                 lp.width = LinearLayout.LayoutParams.MATCH_PARENT;
-                lp.topMargin = dp(10);
-                tv.setCompoundDrawablePadding(dp(6));
                 View dot = new View(this);
                 GradientDrawable d = new GradientDrawable();
                 d.setShape(GradientDrawable.OVAL);
@@ -254,10 +311,51 @@ public class AskActivity extends Activity {
         if (toBottom) scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
     }
 
+    /** 等 Claude 回覆時顯示的三個小圓點，輪流亮起來。 */
+    private View thinkingDots() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(10), 0, 0);
+        for (int i = 0; i < 3; i++) {
+            View d = new View(this);
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            g.setColor(ACCENT);
+            d.setBackground(g);
+            d.setAlpha(0.3f);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(6), dp(6));
+            p.rightMargin = dp(5);
+            row.addView(d, p);
+            android.animation.ObjectAnimator an = android.animation.ObjectAnimator.ofFloat(d, "alpha", 0.3f, 1f);
+            an.setDuration(450);
+            an.setStartDelay(i * 150L);
+            an.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+            an.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+            an.start();
+        }
+        return row;
+    }
+
+    /** 第 i 則（你說的）下面要顯示的小記號；Claude 已經回了就不顯示。 */
+    private static String markFor(JSONArray a, int i) {
+        int state = -1;
+        for (int j = i + 1; j < a.length(); j++) {
+            JSONObject o = a.optJSONObject(j);
+            if (o == null) continue;
+            String k = o.optString("k");
+            if ("me".equals(k) || "claude".equals(k)) return null;   // 已經回了，或你又講了下一句
+            if ("ack".equals(k)) state = ackKind(o.optString("t"));
+        }
+        if (state == ACK_PROGRESS) return "送出中…";
+        if (state == ACK_OK) return "✓ 已送出";
+        return null;   // 還沒回報（狀態列會顯示），或失敗／要你按（下面有文字）
+    }
+
     private void setStatus(String s) {
         main.post(() -> {
             status.setText(s == null ? "" : s);
             status.setVisibility(s == null ? View.GONE : View.VISIBLE);
+            if (s != null) scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
         });
     }
 
