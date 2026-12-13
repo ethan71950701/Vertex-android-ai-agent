@@ -17,7 +17,7 @@ public class AgentToolsTest {
         Set<String> n = ChatEngine.agentToolNames();
         for (String must : new String[]{"get_time", "set_alarm", "set_timer", "add_calendar_event", "navigate_map", "show_on_map", "dial",
                 "read_notifications", "schedule_web_query", "memory_add", "memory_read", "memory_list", "memory_update", "memory_delete",
-                "device_list", "file_find", "file_list", "file_get", "file_send", "file_delete"}) {
+                "device_list", "file_find", "file_list", "file_read", "file_get", "file_send", "file_delete"}) {
             assertTrue(must, n.contains(must));
         }
         for (String not : new String[]{"phone_action", "phone_task", "run_shell", "samsung_reminder", "tap", "type"}) assertFalse(not, n.contains(not));
@@ -57,6 +57,7 @@ public class AgentToolsTest {
     public void afterReadingNotificationsOnlyReadOnlyToolsRemain() {
         assertTrue(ChatEngine.readOnlyTool("get_time"));
         assertTrue(ChatEngine.readOnlyTool("read_notifications"));
+        assertTrue("只讀本機檔案、不會往外送", ChatEngine.readOnlyTool("file_read"));
         for (String w : new String[]{"file_delete", "file_send", "memory_add", "memory_delete", "set_alarm", "dial", "schedule_web_query"}) {
             assertFalse(w, ChatEngine.readOnlyTool(w));
         }

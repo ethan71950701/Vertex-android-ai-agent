@@ -25,6 +25,22 @@ final class FileTools {
                 || name.equals("file_get") || name.equals("file_send") || name.equals("file_delete");
     }
 
+    /** 聊天助理的 file_read：唯讀看這支手機共用儲存空間裡的文字檔（不需要開傳檔案功能，只要「所有檔案存取」）。 */
+    static String readForChat(String path, int offset) {
+        if (!TransferStore.hasAllFiles()) return "錯誤：還沒有「所有檔案存取」權限。請使用者到「設定 → 應用程式 → Vertex → 所有檔案存取」允許。";
+        File root = TransferStore.root();
+        PhoneFiles.Resolved r = PhoneFiles.resolve(root, path);
+        if (r.error != null) return "錯誤：" + r.error;
+        if (path == null || path.trim().isEmpty() || r.file.isDirectory()) return PhoneFiles.list(root, path);
+        if (!r.file.exists()) return "錯誤：找不到 " + PhoneFiles.shown(root, r.file) + "，請先用 file_find 找路徑";
+        if (PhoneFiles.isImage(r.file.getName())) return "錯誤：這是圖片，聊天裡不能直接看。請使用者把圖片附在訊息裡傳給你。";
+        try {
+            return PhoneFiles.readText(root, r.file, Math.max(0, offset));
+        } catch (Exception e) {
+            return "錯誤：讀不到這個檔案（" + e.getClass().getSimpleName() + "）";
+        }
+    }
+
     static String run(Context c, String name, JSONObject a, Memory.Confirm confirm) {
         final File[] held = new File[1];   // file_get 預訂的存檔位置，結束時要放掉
         try {

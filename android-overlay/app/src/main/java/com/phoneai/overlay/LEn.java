@@ -1968,6 +1968,7 @@ final class LEn {
         m.put("電腦版互傳的 --mcp 讓 Claude Desktop 等 AI 工具讀畫面、截圖、點擊、輸入、開 App。只有配對過的電腦連得進來；會一起開啟互傳檔案並常駐通知。付款、傳送、刪除、銀行 App、登入頁一律先在手機上問你。預設關", "The PC transfer app's --mcp mode lets AI tools such as Claude Desktop read the screen, take screenshots, tap, type and open apps. Only paired computers can connect; this also turns on file transfer with a persistent notification. Payments, sending, deleting, banking apps and login pages always ask you on the phone first. Off by default");
         m.put(" 個字", " characters");
         m.put("「%s」想遠端讀取或操作這支手機。", "\"%s\" wants to read or control this phone remotely.");
+        m.put("「%s」想讀取這支手機的檔案：%s\n只能看、不能改；App 私人資料、聊天資料庫、密碼與金鑰檔不給看。要允許嗎？", "\"%s\" wants to read files on this phone: %s\nRead-only; apps' private data, chat databases, password and key files stay hidden. Allow?");
         m.put("「%s」想遠端開啟「%s」（金融／支付類，或你標記保護的 App）。要允許嗎？", "\"%s\" wants to open \"%s\" remotely (a finance/payment app, or one you marked as protected). Allow?");
         m.put("「%s」正在遠端操作這支手機", "\"%s\" is controlling this phone remotely");
         m.put("「%s」要遠端按 Enter，可能會送出輸入框裡的「%s」。要允許嗎？", "\"%s\" wants to press Enter remotely, which may send \"%s\" from the input box. Allow?");

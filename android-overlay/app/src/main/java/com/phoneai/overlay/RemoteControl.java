@@ -99,6 +99,7 @@ final class RemoteControl {
         TransferStore.log(c, String.format(L.t("「%s」遠端操作：%s"), who, what(name, a)));
         if ("list_apps".equals(name)) return McpServerCore.Result.ok(listApps(c));
         if ("run_task".equals(name)) return runTask(c, peer, who, a.optString("task").trim());
+        if ("list_files".equals(name) || "read_file".equals(name)) return files(c, peer, who, name, a);
         if (AgentLoop.busy()) return McpServerCore.Result.fail("The phone is busy with another automated task. Try again later.");
         if (BgDisplay.remote) BgDisplay.keepRemote(); else BgDisplay.stopIfLingering();   // 遠端開的背景螢幕：讀畫面也算有在用，延長保留時間
         if ("close_background".equals(name)) return run(c, new JSONObject().put("action", "close_background"), null);
@@ -196,6 +197,41 @@ final class RemoteControl {
         }
     }
 
+    /** 唯讀看手機檔案（共用儲存空間）。同一個對方第一次看檔案先問使用者；選「不再問」10 分鐘內不再問。 */
+    private static McpServerCore.Result files(Context c, String peer, String who, String name, JSONObject a) {
+        if (!TransferStore.hasAllFiles())
+            return McpServerCore.Result.fail("Vertex doesn't have the \"All files access\" permission yet. Ask the user to allow it on the phone (Settings → Apps → Vertex → All files access), then try again.");
+        java.io.File root = TransferStore.root();
+        String path = a.optString("path", "");
+        PhoneFiles.Resolved r = PhoneFiles.resolve(root, path);
+        if (r.error != null) return McpServerCore.Result.fail("Error: " + r.error);
+        if (!approvedFor(peer).contains("files")) {
+            int ans = ConfirmActivity.askTri(c, String.format(L.t("「%s」想讀取這支手機的檔案：%s\n只能看、不能改；App 私人資料、聊天資料庫、密碼與金鑰檔不給看。要允許嗎？"), who, PhoneFiles.shown(root, r.file)), true);
+            if (ans == 0) return declined();
+            if (ans == 2) approve(peer, "files");
+        }
+        try {
+            if ("list_files".equals(name)) {
+                String out = PhoneFiles.list(root, path);
+                return out.startsWith("Error:") ? McpServerCore.Result.fail(out) : McpServerCore.Result.ok(out);
+            }
+            java.io.File f = r.file;
+            if (!f.exists()) return McpServerCore.Result.fail("Error: not found: " + PhoneFiles.shown(root, f) + ". Use list_files to find the file.");
+            if (f.isDirectory()) return McpServerCore.Result.fail("Error: that is a folder. Use list_files.");
+            if (PhoneFiles.isImage(f.getName())) {
+                if (f.length() > PhoneFiles.MAX_IMAGE_BYTES) return McpServerCore.Result.fail("Error: image is too large (" + PhoneFiles.size(f.length()) + ").");
+                byte[] jpg = Thumbs.make(f, 1280);
+                if (jpg == null) return McpServerCore.Result.fail("Error: this image can't be opened.");
+                return McpServerCore.Result.image("Image " + PhoneFiles.shown(root, f) + " (" + PhoneFiles.size(f.length()) + "), scaled to at most 1280 px.",
+                        android.util.Base64.encodeToString(jpg, android.util.Base64.NO_WRAP));
+            }
+            String out = PhoneFiles.readText(root, f, (int) Math.min(Integer.MAX_VALUE, Math.max(0, a.optLong("offset", 0))));
+            return out.startsWith("Error:") ? McpServerCore.Result.fail(out) : McpServerCore.Result.ok(out);
+        } catch (Exception e) {
+            return McpServerCore.Result.fail("Error: can't read this file (" + e.getClass().getSimpleName() + ").");
+        }
+    }
+
     private static McpServerCore.Result declined() {
         return McpServerCore.Result.fail("The user declined on the phone (or did not answer within 2 minutes). Do not retry the same action; ask the user what to do.");
     }
@@ -273,6 +309,10 @@ final class RemoteControl {
             case "swipe": return name + " " + a.optInt("x1") + "," + a.optInt("y1") + " → " + a.optInt("x2") + "," + a.optInt("y2");
             case "type_text": return name + "（" + a.optString("text").length() + L.t(" 個字") + "）";
             case "press_key": return name + " " + a.optString("key");
+            case "list_files": case "read_file": {
+                String p = a.optString("path");
+                return name + " " + (p.isEmpty() ? "/sdcard" : p.length() > 60 ? "…" + p.substring(p.length() - 60) : p);
+            }
             case "open_app": return name + " " + a.optString("name") + (a.optBoolean("background") ? L.t("（背景螢幕，預覽小窗）") : "");
             case "run_task": {
                 String t = a.optString("task");

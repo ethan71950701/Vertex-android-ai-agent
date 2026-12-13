@@ -26,7 +26,7 @@ PhoneAI-MCP.exe（windows-transfer/run_mcp.py → phoneai_transfer/mcp_bridge.py
 - `PhoneAI-MCP.exe` 跟 `PhoneAI.exe` 在同一個 Release（第一次出現在加了它之後的那一版）。`PhoneAI.exe --mcp` 還留著，但它是視窗程式＋單檔，Windows 上被用管線啟動時 stdio 可能接不上，用戶端看到「Connection closed」（2026-12-08 使用者回報）。CI 會用管線送 `initialize` 測兩個 exe，主控台版沒回應就不發布。
 
 ## 工具（座標 0～1000）
-`screen_read`（前景 App＋元件清單）、`screenshot`（JPEG）、`tap`、`long_press`、`swipe`、`type_text`、`press_key`（back／home／enter）、`open_app`（可加 `background`：開在背景螢幕，使用者看預覽小窗，之後的動作都做在背景螢幕，最後一次呼叫後 2 分鐘自動收掉；要 root）、`close_background`、`list_apps`、`run_task`（交給手機自己的自動操作做完整個任務，用手機上的 API Key）。
+`screen_read`（前景 App＋元件清單）、`screenshot`（JPEG）、`tap`、`long_press`、`swipe`、`type_text`、`press_key`（back／home／enter）、`open_app`（可加 `background`：開在背景螢幕，使用者看預覽小窗，之後的動作都做在背景螢幕，最後一次呼叫後 2 分鐘自動收掉；要 root）、`close_background`、`list_apps`、`run_task`（交給手機自己的自動操作做完整個任務，用手機上的 API Key）、`list_files`（列共用儲存空間的資料夾）、`read_file`（文字檔回文字，一次 20000 字、用 `offset` 翻頁；圖片回縮圖）。看檔案只能看 /sdcard 裡面，App 私人資料（Android/data、obb）、聊天資料庫與備份、資料庫／金鑰／密碼庫檔案不給看；同一個對方第一次看檔案會在手機上問。要「所有檔案存取」權限。
 沒開放：shell、檔案（檔案用原本的互傳）、API Key、設定。
 
 ## 安全
