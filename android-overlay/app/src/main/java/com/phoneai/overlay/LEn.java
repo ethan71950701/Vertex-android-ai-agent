@@ -2099,6 +2099,8 @@ final class LEn {
         m.put("字已經打進 Claude Duet，但找不到送出鍵，請在手機上按一下送出。", "The text is in Claude Duet, but the send button wasn't found. Tap send on the phone.");
         m.put("已用 Claude Duet 的通知回覆送出", "Sent with Claude Duet's notification reply");
         m.put("已在背景送進 Claude Duet。", "Sent to Claude Duet in the background.");
+        m.put("你正開著 Claude Duet，字已經放在輸入框上方，按送出就好。", "You have Claude Duet open: the text is above the message box, just tap send.");
+        m.put("Claude 回覆後會直接傳到手錶。", " Claude will send the reply straight to the watch.");
         m.put("截不到背景螢幕的畫面", "Couldn't capture the background screen");
         m.put("按了送出鍵，但看不出有送出去（截圖存在「下載/vertex_duet_shot.png」）", "Tapped send, but couldn't see it go out (screenshot saved to Download/vertex_duet_shot.png)");
         m.put("無障礙服務沒開", "Accessibility service is off");

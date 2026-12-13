@@ -42,11 +42,11 @@ public class WatchRelay extends WearableListenerService {
     static final String DUET = "com.anthropic.aibo";
     static final long FORWARD_MS = 30 * 60 * 1000L;   // 手錶問完後多久內，把 Claude Duet 的通知轉到手錶
     static final int MAX_REPLY = 4000;
+    static final int FORWARD_WAIT_S = 20;   // 通知不再變動後等多久才轉：讓連接器的 send_to_watch 有時間先到，避免手錶收到兩次
 
     private static final ScheduledExecutorService exec = Executors.newSingleThreadScheduledExecutor();
     private static final Map<String, ScheduledFuture<?>> pending = new HashMap<>();
     private static final Map<String, String> lastSent = new HashMap<>();
-    private static volatile long lastScreenReply;   // 剛從背景螢幕讀到回覆的時間：之後一小段時間不再轉同一則回覆的通知
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("watch_relay", MODE_PRIVATE); }
 
@@ -57,30 +57,48 @@ public class WatchRelay extends WearableListenerService {
         final String node = e.getSourceNodeId();
         final Context c = getApplicationContext();
         exec.execute(() -> {
+            // 前面加 ⌚：主聊天室的 Claude 看到就知道這句是從手錶來的，會用連接器的 send_to_watch 把回覆傳回手錶
+            String msg = text.isEmpty() ? text : WATCH_MARK + text;
             String r;
             DuetBg.Sent bg = null;
             try {
                 if (!text.isEmpty() && c.getPackageManager().getLaunchIntentForPackage(DUET) != null && DuetBg.usable(c)) {
-                    // 主要做法：背景螢幕＋分享，送出後直接讀畫面上的回覆（你的畫面不動）
+                    // 主要做法：背景螢幕＋分享＋按送出（你的畫面不動）。回覆不再讀畫面，由 Claude 透過連接器傳回來
                     send(c, node, ACK, L.t("收到，正在背景送進 Claude Duet…"));
-                    bg = DuetBg.send(c, text);
+                    bg = DuetBg.send(c, msg);
+                    DuetBg.finish();
                 }
-                if (bg != null && bg.ok) r = bg.note;
-                else {
-                    r = deliver(c, text);
+                if (bg != null && bg.ok) {
+                    prefs(c).edit().putLong("last_ask", System.currentTimeMillis()).apply();
+                    r = bg.note + (bg.front ? "" : L.t("Claude 回覆後會直接傳到手錶。"));
+                } else {
+                    r = deliver(c, msg);
                     if (bg != null) r = L.t("背景送出沒成功（") + bg.note + L.t("），改用其他方式：") + r;
                 }
             } catch (Throwable t) { r = L.t("送出時出錯：") + t; CrashLog.w("WatchRelay", t); DuetBg.finish(); }
             send(c, node, ACK, r);
-            if (bg != null && bg.ok) {
-                String reply;
-                try { reply = DuetBg.awaitReply(bg); } catch (Throwable t) { reply = null; CrashLog.w("WatchRelay", t); DuetBg.finish(); }
-                if (reply != null) {
-                    lastScreenReply = System.currentTimeMillis();
-                    send(c, node, REPLY, reply);
-                } else send(c, node, ACK, L.t("等不到 Claude 的回覆，請在手機上看。"));
-            }
         });
+    }
+
+    static final String WATCH_MARK = "\u231A ";
+    /** 連接器的 send_to_watch 最後一次傳到手錶的時間：之後就不再把同一段時間的 Claude Duet 通知轉到手錶（避免重複）。 */
+    static volatile long lastToolReply;
+
+    /** 連接器的 send_to_watch：傳到所有連著的手錶。回傳送到幾支手錶；連不上回 -1。只在背景執行緒呼叫。 */
+    static int toWatch(Context c, String text) {
+        String msg = text.length() > MAX_REPLY ? text.substring(0, MAX_REPLY) + "…" : text;
+        lastToolReply = System.currentTimeMillis();
+        try {
+            List<Node> nodes = Tasks.await(Wearable.getNodeClient(c).getConnectedNodes(), 10, TimeUnit.SECONDS);
+            int n = 0;
+            for (Node nd : nodes) {
+                try {
+                    Tasks.await(Wearable.getMessageClient(c).sendMessage(nd.getId(), REPLY, msg.getBytes(StandardCharsets.UTF_8)), 10, TimeUnit.SECONDS);
+                    n++;
+                } catch (Exception e) { CrashLog.w("WatchRelay", e); }
+            }
+            return n;
+        } catch (Exception e) { CrashLog.w("WatchRelay", e); return -1; }
     }
 
     /** 把文字送進 Claude Duet，回傳給手錶看的結果說明。只在背景執行緒呼叫。 */
@@ -164,7 +182,6 @@ public class WatchRelay extends WearableListenerService {
         long last = prefs(c).getLong("last_ask", 0);
         if (System.currentTimeMillis() - last > FORWARD_MS) return;
         if (DuetBg.reading) return;   // 正在畫面上讀回覆：不用再轉通知
-        if (System.currentTimeMillis() - lastScreenReply < 60_000) return;
         Notification n = sbn.getNotification();
         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
         String text = textOf(n);
@@ -180,11 +197,12 @@ public class WatchRelay extends WearableListenerService {
                 synchronized (pending) {
                     pending.remove(key);
                     if (msg.equals(lastSent.get(key))) return;
+                    if (lastToolReply > prefs(app).getLong("last_ask", 0)) return;   // Claude 已經用連接器傳過回覆了
                     lastSent.put(key, msg);
                     if (lastSent.size() > 50) lastSent.clear();
                 }
                 broadcast(app, REPLY, msg);
-            }, 2, TimeUnit.SECONDS));
+            }, FORWARD_WAIT_S, TimeUnit.SECONDS));
         }
     }
 

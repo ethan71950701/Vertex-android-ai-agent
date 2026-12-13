@@ -31,6 +31,7 @@ final class DuetBg {
         final Set<String> before;
         final String text;
         boolean ocr;   // 背景螢幕：看截圖讀字（無障礙讀不到 Compose 畫面）
+        boolean front; // 你正開著 Claude Duet：只把字放進去，送出留給你按
         Sent(boolean ok, String note, Set<String> before, String text) { this.ok = ok; this.note = note; this.before = before; this.text = text; }
     }
 
@@ -47,7 +48,7 @@ final class DuetBg {
      * 用分享把文字送進 Claude Duet 並按送出。分享進去的字不會進輸入框，而是變成輸入框上方一張「從其他應用程式分享」的卡片，按送出箭頭就送出。
      * 你正開著 Claude Duet：直接在主螢幕上送（看得到，但不搶別的畫面）。
      * 不然：先把 Claude Duet 關掉（它本來開在主螢幕上的話，系統會把整個 App 拉回主螢幕，不會在背景螢幕另開一個），再在背景螢幕上打開。
-     * 成功時呼叫端接著 awaitReply()；失敗時已經收好。
+     * 成功或失敗後呼叫端都要呼叫 finish() 收掉背景螢幕。回覆由主聊天室的 Claude 用連接器的 send_to_watch 傳回手錶。
      */
     static Sent send(Context c, String text) {
         String comp = shareComponent();
@@ -66,6 +67,15 @@ final class DuetBg {
         Maintenance.suRun("am start --display " + vd + (front ? "" : " -f 0x18000000") + " -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT " + quote(text) + " -n " + comp);
 
         if (vd > 0) return sendOcr(c, text, vd);
+        // 你正開著 Claude Duet：主螢幕的元件一樣讀不到、座標也跟背景螢幕不同，亂按可能按錯。
+        // 只把字放成輸入框上方的分享卡片，由你自己按送出（你本來就在看這個畫面）
+        Sent f = new Sent(true, L.t("你正開著 Claude Duet，字已經放在輸入框上方，按送出就好。"), null, text);
+        f.front = true;
+        return f;
+    }
+
+    /** 舊的主螢幕做法（看無障礙元件）：Claude Duet 是 Compose 畫面讀不到，現在不用了，留著給之後參考。 */
+    static Sent sendA11y(Context c, String text, int vd, boolean front) {
         if (RippleAccessibilityService.instance == null) { finish(); return new Sent(false, L.t("無障礙服務沒開"), null, text); }
 
         String key = keyOf(text);
@@ -253,7 +263,8 @@ final class DuetBg {
         reading = false;
         int d = display;
         display = -1;
-        if (d > 0) try { BgDisplay.stop(); } catch (Throwable ignored) { }
+        // 連接器（遠端）正在用的背景螢幕不收，不然它接下來的點擊會落到你的主畫面上
+        if (d > 0 && !BgDisplay.remote) try { BgDisplay.stop(); } catch (Throwable ignored) { }
     }
 
     // ---------- 讀畫面 ----------

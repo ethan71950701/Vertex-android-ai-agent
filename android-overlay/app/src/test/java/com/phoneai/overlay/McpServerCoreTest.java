@@ -2,6 +2,7 @@ package com.phoneai.overlay;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -51,7 +52,7 @@ public class McpServerCoreTest {
             names.add(t.getString("name"));
             assertEquals("object", t.getJSONObject("inputSchema").getString("type"));
         }
-        for (String n : new String[]{"screen_read", "screenshot", "tap", "long_press", "swipe", "type_text", "press_key", "open_app", "close_background", "list_apps", "run_task", "list_files", "read_file"})
+        for (String n : new String[]{"screen_read", "screenshot", "tap", "long_press", "swipe", "type_text", "press_key", "open_app", "close_background", "list_apps", "run_task", "list_files", "read_file", "send_to_watch"})
             assertTrue(n, names.contains(n));
     }
 
@@ -117,5 +118,9 @@ public class McpServerCoreTest {
         assertNull(McpServerCore.checkArgs("screen_read", new JSONObject()));
         assertNull(McpServerCore.checkArgs("list_files", new JSONObject()));
         assertNull(McpServerCore.checkArgs("read_file", new JSONObject().put("path", "/sdcard/Download/a.txt").put("offset", 20000)));
+        assertNull(McpServerCore.checkArgs("send_to_watch", new JSONObject().put("text", "明天 8 點考英文")));
+        assertNotNull(McpServerCore.checkArgs("send_to_watch", new JSONObject().put("text", "  ")));
+        assertNotNull(McpServerCore.checkArgs("send_to_watch", new JSONObject().put("text", 5)));
+        assertNotNull(McpServerCore.checkArgs("send_to_watch", new JSONObject().put("text", new String(new char[4001]).replace('\0', 'a'))));
     }
 }
