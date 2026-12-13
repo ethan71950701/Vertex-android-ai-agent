@@ -156,7 +156,7 @@ final class RemoteControl {
                     if (ans == 0) return declined();
                     if (ans == 2) approve(peer, pkg);
                 }
-                return run(c, new JSONObject().put("action", "open").put("pkg", pkg), null);
+                return run(c, new JSONObject().put("action", "open").put("pkg", pkg).put("popup", a.optBoolean("popup")), null);
             }
             default:
                 return McpServerCore.Result.fail("Unknown tool: " + name);
@@ -271,7 +271,7 @@ final class RemoteControl {
             case "swipe": return name + " " + a.optInt("x1") + "," + a.optInt("y1") + " → " + a.optInt("x2") + "," + a.optInt("y2");
             case "type_text": return name + "（" + a.optString("text").length() + L.t(" 個字") + "）";
             case "press_key": return name + " " + a.optString("key");
-            case "open_app": return name + " " + a.optString("name");
+            case "open_app": return name + " " + a.optString("name") + (a.optBoolean("popup") ? L.t("（小窗）") : "");
             case "run_task": {
                 String t = a.optString("task");
                 return name + "：" + (t.length() > 40 ? t.substring(0, 40) + "…" : t);

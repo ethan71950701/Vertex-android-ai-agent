@@ -117,6 +117,18 @@ final class Phone {
         }
     }
 
+    /** App 啟動畫面的元件名稱（「套件/類別」），給 am start -n 用；查不到或格式怪（會接進 shell 指令）回 null。 */
+    static String launchComponent(Context c, String pkg) {
+        try {
+            Intent it = c.getPackageManager().getLaunchIntentForPackage(pkg);
+            android.content.ComponentName cn = it == null ? null : it.getComponent();
+            String s = cn == null ? null : cn.flattenToShortString();
+            return s != null && s.matches("[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+") ? s : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     static boolean openUrl(Context c, String url) {
         try {
             c.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));

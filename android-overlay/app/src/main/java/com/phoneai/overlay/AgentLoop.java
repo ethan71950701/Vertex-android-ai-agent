@@ -1199,6 +1199,19 @@ final class AgentLoop {
                     if (!validPkg(pkg)) return "套件名稱格式不對：" + (pkg.length() > 60 ? pkg.substring(0, 60) + "…" : pkg);   // 套件名稱會接進 root 指令、存成別名：只收字母、數字、點、底線，不然模型（被畫面文字誘導）可以夾帶任意指令
                     if (st.openFailed != null) { Router.saveAlias(c, st.openFailed, pkg); st.openFailed = null; }
                     if (BgDisplay.active && ProtectedApps.isProtected(c, pkg)) return "背景模式不會操作銀行、支付這類受保護的 App（" + pkg + "）；請關掉背景模式，改在主螢幕做（會先問你）";
+                    if (a.optBoolean("popup") && !BgDisplay.active) {   // 小窗（三星彈出式視窗／自由視窗）：用 am start 指定視窗模式 5（freeform）
+                        String comp = Phone.launchComponent(c, pkg);
+                        if (comp != null) {
+                            String out = sh("am start --windowingMode 5 -n '" + comp + "'");
+                            if (out != null && !out.contains("Error") && !out.contains("Exception")) {
+                                st.opened.add(pkg);
+                                return "已用小窗開啟 " + pkg;
+                            }
+                        }
+                        sh("monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1");
+                        st.opened.add(pkg);
+                        return "小窗開不起來，已改成全螢幕開啟 " + pkg;
+                    }
                     sh("monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1");
                     st.opened.add(pkg);
                     return "已開啟 " + pkg;
@@ -1382,7 +1395,7 @@ final class AgentLoop {
                     if (st.openFailed != null) { Router.saveAlias(c, st.openFailed, pkg); st.openFailed = null; }
                 if (!Phone.launch(c, pkg)) return "打不開 " + pkg;
                 st.opened.add(pkg);
-                return "已開啟 " + pkg;
+                return "已開啟 " + pkg + (a.optBoolean("popup") ? "（小窗要 root 或 Shizuku，這次用全螢幕開）" : "");
             }
             case "note_add":
                 return noteAdd(c, a);

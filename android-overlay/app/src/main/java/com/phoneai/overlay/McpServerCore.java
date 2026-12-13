@@ -56,7 +56,9 @@ final class McpServerCore {
             a.put(tool("press_key", "Press a key: back, home or enter.",
                     obj().put("key", new JSONObject().put("type", "string").put("enum", new JSONArray().put("back").put("home").put("enter"))), new String[]{"key"}, false));
             a.put(tool("open_app", "Open an installed app by its name (as shown on the phone) or package name.",
-                    obj().put("name", str("App name or package name")), new String[]{"name"}, false));
+                    obj().put("name", str("App name or package name"))
+                            .put("popup", bool("Open it in a small floating pop-up window (like Samsung's pop-up view) instead of full screen, so the user's current screen stays visible behind it. Needs root or Shizuku; otherwise it opens full screen. Coordinates still cover the whole screen: call screen_read to find the window.")),
+                    new String[]{"name"}, false));
             a.put(tool("list_apps", "List installed apps (name and package).", obj(), new String[0], true));
             a.put(tool("run_task", "Let the phone's own agent do a whole task in natural language (e.g. 'turn on dark mode'). Waits until it finishes (can take minutes) and returns its result. Uses the phone's own AI key.",
                     obj().put("task", str("What to do, in the user's words")), new String[]{"task"}, false));

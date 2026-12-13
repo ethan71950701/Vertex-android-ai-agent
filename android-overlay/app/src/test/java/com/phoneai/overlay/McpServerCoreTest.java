@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -52,6 +53,19 @@ public class McpServerCoreTest {
         }
         for (String n : new String[]{"screen_read", "screenshot", "tap", "long_press", "swipe", "type_text", "press_key", "open_app", "list_apps", "run_task"})
             assertTrue(n, names.contains(n));
+    }
+
+    @Test public void openAppHasOptionalPopup() throws Exception {
+        JSONArray tools = call("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}").getJSONObject("result").getJSONArray("tools");
+        for (int i = 0; i < tools.length(); i++) {
+            JSONObject t = tools.getJSONObject(i);
+            if (!"open_app".equals(t.getString("name"))) continue;
+            JSONObject s = t.getJSONObject("inputSchema");
+            assertEquals("boolean", s.getJSONObject("properties").getJSONObject("popup").getString("type"));
+            assertEquals("[\"name\"]", s.getJSONArray("required").toString());
+            return;
+        }
+        fail("no open_app");
     }
 
     @Test public void callPassesPeerAndReturnsContent() throws Exception {
