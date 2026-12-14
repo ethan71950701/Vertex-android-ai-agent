@@ -42,7 +42,7 @@ public class WatchRelay extends WearableListenerService {
     static final String DUET = "com.anthropic.aibo";
     static final long FORWARD_MS = 30 * 60 * 1000L;   // 手錶問完後多久內，把 Claude Duet 的通知轉到手錶
     static final int MAX_REPLY = 4000;
-    static final int FORWARD_WAIT_S = 20;   // 通知不再變動後等多久才轉：讓連接器的 send_to_watch 有時間先到，避免手錶收到兩次
+    static final int FORWARD_WAIT_S = 2;    // ⌚ 開頭的通知不再變動後等多久才轉（回覆還在寫時通知會一直更新）
 
     private static final ScheduledExecutorService exec = Executors.newSingleThreadScheduledExecutor();
     private static final Map<String, ScheduledFuture<?>> pending = new HashMap<>();
@@ -69,7 +69,7 @@ public class WatchRelay extends WearableListenerService {
                     DuetBg.finish();
                 }
                 if (bg != null && bg.ok) {
-                    prefs(c).edit().putLong("last_ask", System.currentTimeMillis()).apply();
+                    prefs(c).edit().putLong("last_ask", System.currentTimeMillis()).putString("last_ask_text", msg).apply();
                     r = bg.note + (bg.front ? "" : L.t("Claude 回覆後會直接傳到手錶。"));
                 } else {
                     r = deliver(c, msg);
@@ -81,11 +81,21 @@ public class WatchRelay extends WearableListenerService {
     }
 
     static final String WATCH_MARK = "\u231A ";
-    /** 連接器的 send_to_watch 最後一次傳到手錶的時間：之後就不再把同一段時間的 Claude Duet 通知轉到手錶（避免重複）。 */
+    /** 連接器的 send_to_watch 最後一次傳到手錶的時間。 */
     static volatile long lastToolReply;
+    /** 最後一次把 ⌚ 開頭的 Claude Duet 通知轉到手錶的時間：這次問題已經轉過，連接器的 send_to_watch 就不再重複送。 */
+    static volatile long lastNotifForward;
 
-    /** 連接器的 send_to_watch：傳到所有連著的手錶。回傳送到幾支手錶；連不上回 -1。只在背景執行緒呼叫。 */
+    /** 這次手錶問的問題，Claude 的 ⌚ 回覆已經從通知轉過去了（或正在等 2 秒轉過去）。 */
+    static boolean alreadyForwarded(Context c) {
+        long last = prefs(c).getLong("last_ask", 0);
+        if (lastNotifForward > last) return true;
+        synchronized (pending) { return !pending.isEmpty() && System.currentTimeMillis() - last < FORWARD_MS; }
+    }
+
+    /** 連接器的 send_to_watch：傳到所有連著的手錶。回傳送到幾支手錶；連不上回 -1；⌚ 回覆已經從通知轉過去回 -2。只在背景執行緒呼叫。 */
     static int toWatch(Context c, String text) {
+        if (alreadyForwarded(c)) return -2;
         String msg = text.length() > MAX_REPLY ? text.substring(0, MAX_REPLY) + "…" : text;
         lastToolReply = System.currentTimeMillis();
         try {
@@ -105,7 +115,7 @@ public class WatchRelay extends WearableListenerService {
     static String deliver(Context c, String text) {
         if (text.isEmpty()) return L.t("沒有收到文字。");
         if (c.getPackageManager().getLaunchIntentForPackage(DUET) == null) return L.t("這支手機沒有裝 Claude Duet。");
-        prefs(c).edit().putLong("last_ask", System.currentTimeMillis()).apply();
+        prefs(c).edit().putLong("last_ask", System.currentTimeMillis()).putString("last_ask_text", text).apply();
 
         String viaNotif = replyByNotification(c, text);
         if (viaNotif != null) return viaNotif;
@@ -176,18 +186,23 @@ public class WatchRelay extends WearableListenerService {
         return sb.length() == 0 ? "Claude Duet 目前沒有通知" : sb.toString().trim();
     }
 
-    /** NotifListener 收到新通知時呼叫：手錶剛問過，就把 Claude Duet 的新內容（Claude 的回覆）轉給手錶。 */
+    /**
+     * NotifListener 收到新通知時呼叫：Claude Duet 的通知內容是 ⌚ 開頭，就是主聊天室的 Claude 在回手錶的話，
+     * 2 秒沒再變動就轉給手錶（去掉 ⌚）。不是 ⌚ 開頭的通知（其他對話、提醒）一律不轉。
+     */
     static void onNotificationPosted(Context c, StatusBarNotification sbn) {
         if (!DUET.equals(sbn.getPackageName())) return;
         long last = prefs(c).getLong("last_ask", 0);
         if (System.currentTimeMillis() - last > FORWARD_MS) return;
-        if (DuetBg.reading) return;   // 正在畫面上讀回覆：不用再轉通知
         Notification n = sbn.getNotification();
         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
         String text = textOf(n);
-        if (text.isEmpty()) return;
+        if (!isWatchMarked(text)) return;
+        if (text.equals(prefs(c).getString("last_ask_text", null))) return;   // 你自己從手錶問的那句，不是回覆
+        String body = stripMark(text);
+        if (body.isEmpty()) return;
         final String key = sbn.getKey();
-        final String msg = text.length() > MAX_REPLY ? text.substring(0, MAX_REPLY) + "…" : text;
+        final String msg = body.length() > MAX_REPLY ? body.substring(0, MAX_REPLY) + "…" : body;
         final Context app = c.getApplicationContext();
         synchronized (pending) {
             // 同一則通知可能一直更新（回覆還在寫）：等 2 秒沒有再變才送，送過一樣的就不送
@@ -197,13 +212,23 @@ public class WatchRelay extends WearableListenerService {
                 synchronized (pending) {
                     pending.remove(key);
                     if (msg.equals(lastSent.get(key))) return;
-                    if (lastToolReply > prefs(app).getLong("last_ask", 0)) return;   // Claude 已經用連接器傳過回覆了
                     lastSent.put(key, msg);
                     if (lastSent.size() > 50) lastSent.clear();
                 }
+                lastNotifForward = System.currentTimeMillis();
                 broadcast(app, REPLY, msg);
             }, FORWARD_WAIT_S, TimeUnit.SECONDS));
         }
+    }
+
+    static boolean isWatchMarked(String t) { return t != null && t.trim().startsWith("\u231A"); }
+
+    /** 去掉開頭的 ⌚（和後面可能跟著的 emoji 變體符號、空白）。 */
+    static String stripMark(String t) {
+        String s = t.trim();
+        if (s.startsWith("\u231A")) s = s.substring(1);
+        if (s.startsWith("\uFE0F")) s = s.substring(1);
+        return s.trim();
     }
 
     /** 通知的內容：對話式通知取最後一則訊息，不然用大字或一般內文。 */

@@ -171,6 +171,7 @@ final class RemoteControl {
     /** 把文字傳到配對的手錶（Vertex 手錶 App 顯示成 Claude 的回覆）。 */
     private static McpServerCore.Result toWatch(Context c, String text) {
         int n = WatchRelay.toWatch(c, text);
+        if (n == -2) return McpServerCore.Result.ok("Already on the watch: your chat reply started with \u231A, so the phone forwarded it from the notification. Nothing more was sent.");
         if (n < 0) return McpServerCore.Result.fail("Could not reach the watch connection on the phone.");
         if (n == 0) return McpServerCore.Result.fail("No watch is connected to the phone right now (Bluetooth off, or the watch is out of range).");
         return McpServerCore.Result.ok("Shown on the watch.");
