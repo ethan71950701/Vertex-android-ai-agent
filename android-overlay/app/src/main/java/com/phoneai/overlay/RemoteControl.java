@@ -101,6 +101,7 @@ final class RemoteControl {
         if ("run_task".equals(name)) return runTask(c, peer, who, a.optString("task").trim());
         if ("list_files".equals(name) || "read_file".equals(name)) return files(c, peer, who, name, a);
         if ("send_to_watch".equals(name)) return toWatch(c, a.optString("text").trim());
+        if ("read_logs".equals(name)) return ConnectorLogs.read(c, a);
         if (AgentLoop.busy()) return McpServerCore.Result.fail("The phone is busy with another automated task. Try again later.");
         // 手錶傳話正在用它自己的背景螢幕送字：別的遠端動作等它做完，不然會點到它的畫面或把它關掉
         if (DuetBg.display >= 0 && !BgDisplay.remote) return McpServerCore.Result.fail("The phone is passing a watch message to Claude Duet right now. Try again in about 20 seconds.");
@@ -327,6 +328,7 @@ final class RemoteControl {
             }
             case "open_app": return name + " " + a.optString("name") + (a.optBoolean("background") ? L.t("（背景螢幕，預覽小窗）") : "");
             case "send_to_watch": return name + "（" + a.optString("text").length() + L.t(" 個字") + "）";
+            case "read_logs": return name + " " + a.optString("preset") + (a.optString("filter").isEmpty() ? "" : " \"" + a.optString("filter") + "\"");
             case "run_task": {
                 String t = a.optString("task");
                 return name + "：" + (t.length() > 40 ? t.substring(0, 40) + "…" : t);

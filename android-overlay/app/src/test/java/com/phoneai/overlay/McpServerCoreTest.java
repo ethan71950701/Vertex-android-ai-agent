@@ -52,7 +52,7 @@ public class McpServerCoreTest {
             names.add(t.getString("name"));
             assertEquals("object", t.getJSONObject("inputSchema").getString("type"));
         }
-        for (String n : new String[]{"screen_read", "screenshot", "tap", "long_press", "swipe", "type_text", "press_key", "open_app", "close_background", "list_apps", "run_task", "list_files", "read_file", "send_to_watch"})
+        for (String n : new String[]{"screen_read", "screenshot", "tap", "long_press", "swipe", "type_text", "press_key", "open_app", "close_background", "list_apps", "run_task", "list_files", "read_file", "read_logs", "send_to_watch"})
             assertTrue(n, names.contains(n));
     }
 

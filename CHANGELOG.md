@@ -5,6 +5,7 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+- Claude 連接器新增 read_logs：連線的 AI 可以用固定的預設查 Vertex 自己的日誌（總覽、logcat、系統紀錄裡跟 Vertex 有關的行、當機、錯誤紀錄、連接器、手錶傳話、生命週期、最近任務），不能下任意指令；金鑰會被遮住，最多 2 萬字｜The Claude connector adds read_logs: the connected AI can read Vertex's own logs through fixed presets (overview, logcat, system lines about Vertex, crashes, error log, connector, watch relay, lifecycle, recent tasks), with no free-form commands; keys are hidden and output is capped at 20,000 characters
 - 腕語新增課表磚塊：顯示下一堂課和明天要交的（行事曆明天、標題含關鍵字的活動）；課表在手機 Vertex 設定的「手錶課表磚塊」裡改｜The watch app adds a timetable tile showing your next class and what's due tomorrow (tomorrow's calendar events whose title has a keyword); edit the timetable under "Watch timetable tile" in Vertex settings on the phone
 - 腕語保留之前的對話：重新開始講話時舊的問答不會消失，往上滑就看得到（最多 60 則）｜The watch app keeps earlier conversations: starting a new one no longer erases the old Q&A; scroll up to see it (up to 60 items)
 - 腕語新增錶面快捷鍵（複雜功能）和磚塊：在錶面或磚塊上一按就開始聽你講話｜The watch app adds a watch-face complication and a tile: one tap on the watch face or tile starts listening

@@ -66,3 +66,21 @@ Vertex 的 ConnectorServer（只聽本機）→ RemoteControl → McpServerCore�
 ## 一鍵公網（要 root）
 
 設定 → 執行任務時 → Claude 連接器 → 「開公網」。第一次會問要不要下載 cloudflared（固定版本 2026.12.0、約 36 MB、核對 SHA-256），之後 App 用 root 執行 `cloudflared tunnel --no-autoupdate --url http://127.0.0.1:47323`，從輸出抓 `https://xxx.trycloudflare.com` 顯示在設定頁和常駐通知，「複製網址」會複製「網址/mcp」。按過一次之後，開連接器就自動開通道；按「關公網」或關掉連接器就收掉。快速通道每次網址都會換，換了要到 Claude 重加連接器。沒有 root 照舊用 Termux。
+
+## 查日誌（read_logs）
+
+連線的 AI 只能選固定的預設，不能下任意 shell 指令；篩選字串在 Java 裡比對，不進 shell。輸出遮蔽金鑰（含使用者的 ngrok 金鑰原文），最多 2 萬字（留最新的）。
+
+| 預設 | 內容 | 需要 root |
+|---|---|---|
+| overview | 版本、裝置、執行模式、無障礙、通知存取、連接器／通道、手錶傳話狀態 | 否 |
+| logcat | Vertex 自己的 logcat（系統只給自己的輸出） | 否 |
+| system | 系統 logcat 最近 5000 行裡提到 Vertex 套件名或 Vertex 程序的行（被殺、ANR、權限被擋） | 是 |
+| crash | 系統當機緩衝區（只有 Vertex 的） | 否 |
+| errors | app_errors.log | 否 |
+| connector | 連接器與通道狀態＋transfer.log（連接器、遠端操作、互傳紀錄） | 否 |
+| watch | 手錶傳話狀態＋WatchRelay／DuetBg 的錯誤與 logcat | 否 |
+| lifecycle | LifeLog（離開／回來、記憶體回收、螢幕開關） | 否 |
+| tasks | 最近 1～10 筆任務的每一步 | 否 |
+
+參數：`preset`（必填）、`lines`（10～500，預設 100；tasks 是筆數 1～10，預設 3）、`filter`（選填，最多 100 字）。
