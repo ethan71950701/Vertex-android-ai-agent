@@ -43,4 +43,9 @@ android {
 dependencies {
     implementation "com.google.android.gms:play-services-wearable:19.0.0"
     implementation "androidx.wear:wear-input:1.1.0"   // 沒有語音辨識時，改用系統的輸入畫面（鍵盤／語音）
+    // 錶面快捷鍵（複雜功能）和磚塊：一按就開腕語開始聽
+    implementation "androidx.wear.watchface:watchface-complications-data-source:1.2.1"
+    implementation "androidx.wear.tiles:tiles:1.4.1"
+    implementation "androidx.wear.protolayout:protolayout:1.2.1"
+    implementation "com.google.guava:guava:33.3.1-android"
 }

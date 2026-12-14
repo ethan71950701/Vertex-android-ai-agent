@@ -45,6 +45,7 @@ import java.util.concurrent.TimeUnit;
  */
 public class AskActivity extends Activity {
     static final String ACTION_LISTEN = "com.phoneai.overlay.wear.LISTEN";
+    static final String EXTRA_LISTEN = "listen";
     static final String ACTION_SHOW = "com.phoneai.overlay.wear.SHOW";   // 回覆到了：打開來看，不聽、不清紀錄
     static final String ASK = "/vertex/ask";
     private static final int REQ_SPEECH = 1, REQ_INPUT = 2, REQ_PERM = 3;
@@ -82,7 +83,8 @@ public class AskActivity extends Activity {
 
     private static boolean wantsListen(Intent i) {
         String a = i == null ? null : i.getAction();
-        return Intent.ACTION_MAIN.equals(a) || Intent.ACTION_ASSIST.equals(a) || Intent.ACTION_VOICE_COMMAND.equals(a) || ACTION_LISTEN.equals(a);
+        return Intent.ACTION_MAIN.equals(a) || Intent.ACTION_ASSIST.equals(a) || Intent.ACTION_VOICE_COMMAND.equals(a) || ACTION_LISTEN.equals(a)
+                || (i != null && i.getBooleanExtra(EXTRA_LISTEN, false));   // 磚塊開的（磚塊只能帶 extra，不能設 action）
     }
 
     @Override
