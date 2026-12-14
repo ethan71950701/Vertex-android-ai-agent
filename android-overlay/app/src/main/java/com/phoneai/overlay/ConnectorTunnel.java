@@ -228,11 +228,11 @@ final class ConnectorTunnel {
             publicUrl = "";
             set(ng ? L.t("通道啟動中，等 ngrok 給網址…") : L.t("通道啟動中，等 Cloudflare 給網址…"));
             Thread t = new Thread(() -> {
-                String lastLine = "";
+                final java.util.ArrayDeque<String> tail = new java.util.ArrayDeque<>();
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
                     String line;
                     while ((line = r.readLine()) != null) {
-                        if (!line.trim().isEmpty()) lastLine = line.trim();
+                        if (!line.trim().isEmpty()) { tail.addLast(line.trim()); if (tail.size() > 12) tail.removeFirst(); }
                         if (publicUrl.isEmpty()) {
                             String u = ng ? findNgrokUrl(line) : findUrl(line);
                             if (u != null) {
@@ -254,7 +254,10 @@ final class ConnectorTunnel {
                         publicUrl = "";
                         DnsRelay.stop();
                         if (had) set(L.t("通道已關閉"));
-                        else if (!status.contains("429")) set(L.t("通道沒開起來：") + why(lastLine));
+                        else if (!status.contains("429")) {
+                            set(L.t("通道沒開起來：") + whyOf(new java.util.ArrayList<>(tail)));
+                            CrashLog.w("ConnectorTunnel", String.join(" | ", tail));
+                        }
                         ConnectorService.refreshNotice(c);
                     }
                 }
@@ -296,6 +299,27 @@ final class ConnectorTunnel {
         if (em.find()) s = em.group(1);
         if (s.isEmpty()) return L.t("沒有輸出");
         return s.length() > 160 ? s.substring(0, 160) + "…" : s;
+    }
+
+    /** 從最後幾行輸出挑出真正的錯誤：ngrok 出錯時印好幾行「ERROR:  …」，最後一行常常只剩「ERROR:」。 */
+    static String whyOf(java.util.List<String> lines) {
+        StringBuilder sb = new StringBuilder();
+        for (String l : lines) {
+            String t = l.replaceFirst("^ERROR:\\s*", "").trim();
+            if (l.startsWith("ERROR:") && !t.isEmpty()) {
+                if (sb.length() > 0) sb.append(" ");
+                sb.append(t);
+            }
+        }
+        if (sb.length() > 0) {
+            String s = sb.toString();
+            return s.length() > 300 ? s.substring(0, 300) + "…" : s;
+        }
+        for (int i = lines.size() - 1; i >= 0; i--) {
+            String w = why(lines.get(i));
+            if (!w.equals("ERROR") && !w.equals("ERROR:") && !w.equals(L.t("沒有輸出"))) return w;
+        }
+        return lines.isEmpty() ? L.t("沒有輸出") : why(lines.get(lines.size() - 1));
     }
 
     static String hex(byte[] b) {

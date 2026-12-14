@@ -31,6 +31,15 @@ public class ConnectorTunnelTest {
                 ConnectorTunnel.why("t=2026-12-14T10:30:00+0800 lvl=eror msg=\"failed to reconnect session\" obj=tunnels.session err=\"authentication failed: The authtoken you specified does not look like a proper ngrok authtoken.\""));
     }
 
+    @Test public void whyOfJoinsNgrokErrorBanner() {
+        java.util.List<String> l = java.util.Arrays.asList(
+                "ERROR:  authentication failed: Your authtoken is invalid.",
+                "ERROR:",
+                "ERROR:  ERR_NGROK_107",
+                "ERROR:");
+        assertEquals("authentication failed: Your authtoken is invalid. ERR_NGROK_107", ConnectorTunnel.whyOf(l));
+    }
+
     @Test public void hexIsLowercase() {
         assertEquals("00ff10", ConnectorTunnel.hex(new byte[]{0, (byte) 0xff, 0x10}));
     }

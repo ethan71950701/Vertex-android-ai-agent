@@ -5,6 +5,7 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+- 公網通道開不起來時，改成顯示 ngrok 的完整錯誤原因，並寫進錯誤紀錄｜When the public tunnel fails to start, the full ngrok error is now shown and written to the error log
 - Claude 連接器可改用 ngrok 固定網址：在設定頁按「設定 ngrok」貼上自己的金鑰，網址重開也不會換｜The Claude connector can use an ngrok fixed URL: tap "Set up ngrok" in Settings and paste your own authtoken, and the URL stays the same across restarts
 - Claude 連接器新增「安靜模式」（預設開）：不開常駐通知、不出現在「運作中的應用程式」，靠通知存取讓連接器在背景，重開機後自己開好｜Claude connector gets a quiet mode (on by default): no ongoing notification and no entry in Active apps; notification access keeps it running, and it starts by itself after a restart
 - 手錶傳話：Claude Duet 的通知只轉 ⌚ 開頭的那幾則到手錶（主聊天室回手錶的話用 ⌚ 開頭），2 秒就轉、去掉 ⌚；其他對話和提醒的通知不再轉。已經從通知轉過的回覆，連接器的 send_to_watch 不再重送｜Watch relay: only Claude Duet notifications that start with ⌚ (the main chat's answers to the watch) are forwarded to the watch, after 2 s, with the ⌚ removed; other chats and reminders are no longer forwarded. If the answer already went over from the notification, the connector's send_to_watch does not send it again
