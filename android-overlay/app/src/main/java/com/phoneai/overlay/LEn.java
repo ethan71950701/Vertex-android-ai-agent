@@ -2045,6 +2045,9 @@ final class LEn {
         m.put("通道啟動失敗：", "Tunnel failed to start: ");
         m.put("通道已開好", "Tunnel is up");
         m.put("通道已關閉", "Tunnel is off");
+        m.put("通道沒開起來：", "Tunnel didn't start: ");
+        m.put("沒有輸出", "no output");
+        m.put("DNS 代查開不起來：", "DNS relay couldn't start: ");
         m.put("一鍵公網要 root", "One-tap public access needs root");
         m.put("一鍵公網要用 Cloudflare 的 cloudflared %s（約 36 MB），從 Cloudflare 在 GitHub 的官方發布頁下載，會核對檔案雜湊。只會下載這一次。", "One-tap public access uses Cloudflare's cloudflared %s (about 36 MB), downloaded from Cloudflare's official GitHub release and checked against its hash. It's downloaded only once.");
         m.put("下載並開通道", "Download and start");

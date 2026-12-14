@@ -112,6 +112,8 @@ final class ConnectorTunnel {
         if (!Root.isRoot()) return L.t("一鍵公網要 root。沒有 root 請照說明在 Termux 開通道");
         if (!downloaded(c) || !verify(c)) return L.t("cloudflared 還沒下載，或檔案核對不符");
         killAll(c);   // App 被關掉時舊的 cloudflared 可能還留著（root 程序），先收掉
+        String relayErr = DnsRelay.start();   // 這份 cloudflared 在 Android 上自己查不到 DNS，由 App 代查
+        if (relayErr != null) CrashLog.w("ConnectorTunnel", relayErr);
         String path = bin(c).getAbsolutePath();
         String cmd = "exec '" + path + "' tunnel --no-autoupdate --url http://127.0.0.1:" + ClaudeConnector.PORT;
         try {
@@ -121,9 +123,11 @@ final class ConnectorTunnel {
             publicUrl = "";
             set(L.t("通道啟動中，等 Cloudflare 給網址…"));
             Thread t = new Thread(() -> {
+                String lastLine = "";
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
                     String line;
                     while ((line = r.readLine()) != null) {
+                        if (!line.trim().isEmpty()) lastLine = line.trim();
                         if (publicUrl.isEmpty()) {
                             String u = findUrl(line);
                             if (u != null) {
@@ -143,7 +147,9 @@ final class ConnectorTunnel {
                         running = false;
                         boolean had = !publicUrl.isEmpty();
                         publicUrl = "";
-                        if (had || !status.contains("429")) set(L.t("通道已關閉"));
+                        DnsRelay.stop();
+                        if (had) set(L.t("通道已關閉"));
+                        else if (!status.contains("429")) set(L.t("通道沒開起來：") + why(lastLine));
                         ConnectorService.refreshNotice(c);
                     }
                 }
@@ -169,12 +175,20 @@ final class ConnectorTunnel {
         }
         if (p != null) try { p.destroy(); } catch (Throwable ignored) { }
         killAll(c);
+        DnsRelay.stop();
         set(L.t("通道已關閉"));
         ConnectorService.refreshNotice(c);
     }
 
     private static void killAll(Context c) {
         try { Maintenance.suRun("pkill -f '" + bin(c).getAbsolutePath() + "'"); } catch (Throwable ignored) { }
+    }
+
+    /** cloudflared 最後一行輸出：去掉時間和等級，太長就截短，給設定頁顯示。 */
+    static String why(String line) {
+        String s = line == null ? "" : line.replaceFirst("^\\S+Z\\s+(INF|WRN|ERR|DBG)\\s+", "").trim();
+        if (s.isEmpty()) return L.t("沒有輸出");
+        return s.length() > 160 ? s.substring(0, 160) + "…" : s;
     }
 
     static String hex(byte[] b) {
