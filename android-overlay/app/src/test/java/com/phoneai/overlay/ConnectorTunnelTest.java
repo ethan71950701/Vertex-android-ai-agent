@@ -19,6 +19,18 @@ public class ConnectorTunnelTest {
         assertNull(ConnectorTunnel.findUrl(null));
     }
 
+    @Test public void findsNgrokUrl() {
+        assertEquals("https://calm-otter-12.ngrok-free.app",
+                ConnectorTunnel.findNgrokUrl("t=2026-12-14T10:30:01+0800 lvl=info msg=\"started tunnel\" obj=tunnels name=command_line addr=http://127.0.0.1:47323 url=https://calm-otter-12.ngrok-free.app"));
+        assertNull(ConnectorTunnel.findNgrokUrl("t=2026-12-14T10:30:00+0800 lvl=info msg=\"client session established\" obj=tunnels.session"));
+        assertNull(ConnectorTunnel.findNgrokUrl(null));
+    }
+
+    @Test public void whyKeepsNgrokError() {
+        assertEquals("authentication failed: The authtoken you specified does not look like a proper ngrok authtoken.",
+                ConnectorTunnel.why("t=2026-12-14T10:30:00+0800 lvl=eror msg=\"failed to reconnect session\" obj=tunnels.session err=\"authentication failed: The authtoken you specified does not look like a proper ngrok authtoken.\""));
+    }
+
     @Test public void hexIsLowercase() {
         assertEquals("00ff10", ConnectorTunnel.hex(new byte[]{0, (byte) 0xff, 0x10}));
     }
