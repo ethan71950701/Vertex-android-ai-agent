@@ -25,6 +25,7 @@ final class ConnectorTunnel {
     static final String DOWNLOAD = "https://github.com/cloudflare/cloudflared/releases/download/" + VERSION + "/cloudflared-linux-arm64";
     static final String SHA256 = "113022beb797eb4bb1fa4a32f451aac7ea013dbfad1a55ee22b59c424bf2d373";   // Cloudflare 發布頁列的 cloudflared-linux-arm64 雜湊
     static final long SIZE = 37846263L;
+    static final String CERT_DIRS = "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts";   // Android 14 起在 apex，舊的在 system
     static final String AUTO = "connector_tunnel_auto";   // 使用者按過「開公網」：之後開連接器就自動帶起通道
 
     private static final Pattern URL_RE = Pattern.compile("https://[a-z0-9-]+\\.trycloudflare\\.com");
@@ -115,7 +116,8 @@ final class ConnectorTunnel {
         String relayErr = DnsRelay.start();   // 這份 cloudflared 在 Android 上自己查不到 DNS，由 App 代查
         if (relayErr != null) CrashLog.w("ConnectorTunnel", relayErr);
         String path = bin(c).getAbsolutePath();
-        String cmd = "exec '" + path + "' tunnel --no-autoupdate --url http://127.0.0.1:" + ClaudeConnector.PORT;
+        // 這份是給一般 Linux 的版本，會去 /etc/ssl/certs 找根憑證；Android 放在別的資料夾，要告訴它，不然連 api.trycloudflare.com 會說憑證不認識
+        String cmd = "SSL_CERT_DIR=" + CERT_DIRS + " exec '" + path + "' tunnel --no-autoupdate --url http://127.0.0.1:" + ClaudeConnector.PORT;
         try {
             final Process p = new ProcessBuilder(Root.su(), "-c", cmd).redirectErrorStream(true).start();
             proc = p;
