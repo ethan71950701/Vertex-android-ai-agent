@@ -99,6 +99,7 @@ public class AskActivity extends Activity {
 
     @Override
     protected void onPause() {
+        main.removeCallbacks(awakeCheck);
         WatchListener.visible = false;
         try { unregisterReceiver(changed); } catch (Exception ignored) { }
         super.onPause();
@@ -238,6 +239,7 @@ public class AskActivity extends Activity {
     }
 
     private void render(boolean toBottom) {
+        updateAwake();
         list.removeAllViews();
         JSONArray a = Store.all(this);
         empty.setVisibility(a.length() == 0 ? View.VISIBLE : View.GONE);
@@ -402,6 +404,41 @@ public class AskActivity extends Activity {
             if (cs != null) text = cs.toString();
         }
         if (text != null && !text.trim().isEmpty()) send(text.trim());
+    }
+
+    // ---------- 螢幕保持亮著 ----------
+
+    static final long WAIT_ON_MS = 60_000;   // 送出後等回覆：最多亮 60 秒（回覆掉了也不會一直耗電）
+    static final long READ_ON_MS = 15_000;   // 回覆到了：再亮 15 秒讓你讀完
+    private final Runnable awakeCheck = this::updateAwake;
+
+    /** 等回覆時、回覆剛到時讓螢幕保持亮著；其他時候照手錶自己的設定暗掉。 */
+    private void updateAwake() {
+        main.removeCallbacks(awakeCheck);
+        long until = awakeUntil(Store.all(this), System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        if (until > now) {
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            main.postDelayed(awakeCheck, until - now + 200);
+        } else {
+            getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
+    /** 螢幕要亮到什麼時候（0 = 不用）：最後一句還沒回覆就亮到說完後 60 秒；最後是回覆就亮到回覆後 15 秒。 */
+    static long awakeUntil(JSONArray a, long now) {
+        long lastMe = 0, lastClaude = 0;
+        boolean answered = false;
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o == null) continue;
+            String k = o.optString("k");
+            if ("me".equals(k)) { lastMe = o.optLong("at"); answered = false; }
+            else if ("claude".equals(k)) { lastClaude = o.optLong("at"); answered = true; }
+        }
+        if (lastMe > 0 && !answered) return lastMe + WAIT_ON_MS;
+        if (lastClaude > 0) return lastClaude + READ_ON_MS;
+        return 0;
     }
 
     // ---------- 傳給手機 ----------
