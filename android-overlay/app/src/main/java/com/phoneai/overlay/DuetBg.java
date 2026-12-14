@@ -265,9 +265,9 @@ final class DuetBg {
     static volatile boolean woke;   // 這次是我們把睡著的手機叫醒的：做完要讓它睡回去
 
     /**
-     * 手機螢幕關著時，One UI 會連背景螢幕一起關掉，點擊會被系統丟掉。
-     * 先看背景螢幕自己是不是還開著（拿掉 DEVICE_DISPLAY_GROUP 後應該是）；開著就不用做什麼。
-     * 也被關掉了：叫醒手機，再馬上把主螢幕的面板關掉（跟 scrcpy 關螢幕投影一樣），手機是醒的但畫面保持黑的。
+     * 手機螢幕關著（手機睡著）時，就算背景螢幕自己還開著，系統也不會讓上面的 App 重畫，分享卡片出不來、也點不到。
+     * （1.0.1984 實測：背景螢幕狀態是開著，但等到你打開螢幕才送出。）
+     * 所以只要手機睡著就叫醒它，再馬上把主螢幕的面板關掉（跟 scrcpy 關螢幕投影一樣），手機是醒的但畫面保持黑的；送完再睡回去。
      * 面板關不掉的話，鎖定畫面會亮到送完為止。
      */
     static void wakeIfAsleep(Context c, int vd) {
@@ -276,14 +276,14 @@ final class DuetBg {
             android.os.PowerManager pm = (android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE);
             if (pm == null || pm.isInteractive()) return;
         } catch (Throwable t) { return; }
-        if (displayOn(vd)) { CrashLog.w("DuetBg", "screen off, bg display " + vd + " still on"); return; }
-        CrashLog.w("DuetBg", "screen off and bg display " + vd + " off: waking with panel off");
-        Maintenance.suRun("input keyevent KEYCODE_WAKEUP; cmd display power-off 0");
+        String out = Maintenance.suRun("input keyevent KEYCODE_WAKEUP; cmd display power-off 0 2>&1");
         woke = true;
-        sleep(600);
+        CrashLog.w("DuetBg", "screen off (bg display " + vd + (displayOn(vd) ? " on" : " off") + "): woke phone, panel off: "
+                + (out == null ? "" : out.trim()));
+        sleep(800);
     }
 
-    /** dumpsys display 的「Display States」裡，這個螢幕的狀態不是 OFF。讀不到就當作開著（不要亂叫醒）。 */
+    /** dumpsys display 的「Display States」裡，這個螢幕的狀態不是 OFF（只寫進紀錄方便查問題）。讀不到就當作開著。 */
     static boolean displayOn(int id) {
         String out = Maintenance.suRun("dumpsys display | grep -m1 -E 'Display Id=" + id + "[^0-9].*State='");
         if (out == null || !out.contains("State=")) return true;
