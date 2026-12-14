@@ -52,6 +52,11 @@ public class WatchRelay extends WearableListenerService {
 
     @Override
     public void onMessageReceived(MessageEvent e) {
+        if (WatchSchedule.REFRESH.equals(e.getPath())) {   // 手錶的課表磚塊要新資料
+            final Context app = getApplicationContext();
+            exec.execute(() -> WatchSchedule.push(app));
+            return;
+        }
         if (!ASK.equals(e.getPath())) return;
         final String text = new String(e.getData(), StandardCharsets.UTF_8).trim();
         final String node = e.getSourceNodeId();

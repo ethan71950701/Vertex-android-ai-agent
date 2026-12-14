@@ -2150,5 +2150,18 @@ final class LEn {
         m.put("看位置", "Show position");
         m.put("背景螢幕上按這個位置送出（像素 x,y）。留空＝自動找右下角的送出鍵", "Tap this spot on the background screen to send (pixels x,y). Empty = find the send button at the bottom right");
         m.put("背景螢幕大小是 720x1200。按「看位置」會在背景螢幕打開 Claude Duet、放一段測試文字（不會送出），截圖標出會按的位置。", "The background screen is 720x1200. \"Show position\" opens Claude Duet there with some test text (not sent) and marks where it will tap on a screenshot.");
+        m.put("這行少了冒號：", "This line is missing a colon: ");
+        m.put("時間要寫成 08:00-08:50：", "Times must look like 08:00-08:50: ");
+        m.put("開頭要是 時間 或 一～日：", "A line must start with 時間 or a weekday (一 to 日): ");
+        m.put("少了「時間:」那一行", "The \"時間:\" line is missing");
+        m.put("已傳到手錶", "Sent to the watch");
+        m.put("傳到手錶失敗：", "Couldn't send to the watch: ");
+        m.put("手錶課表磚塊", "Watch timetable tile");
+        m.put("手錶磚塊顯示下一堂課和明天要交的作業；在這裡改課表", "The watch tile shows your next class and what's due tomorrow; edit the timetable here");
+        m.put("關鍵字（空白＝明天全部的活動）", "Keyword (empty = all of tomorrow's events)");
+        m.put("第一行是每節的時間，接著每天一行，科目用逗號隔開，空堂就留空。", "The first line is the time of each period, then one line per day with subjects separated by commas; leave a free period empty.");
+        m.put("「明天要交」：行事曆明天的活動，標題有這個字的才顯示", "\"Due tomorrow\": tomorrow's calendar events whose title contains this keyword");
+        m.put("還原預設", "Restore default");
+        m.put("課表格式不對：", "The timetable format is wrong: ");
     }
 }

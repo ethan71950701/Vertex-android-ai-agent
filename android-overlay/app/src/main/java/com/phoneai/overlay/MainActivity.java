@@ -1442,7 +1442,7 @@ public class MainActivity extends Activity {
                 innerS.addView(slS, new LinearLayout.LayoutParams(-1, -2));
             }
             final boolean hasRoot = Root.knownRoot();   // 背景模式與無障礙自動修復都要 root：沒 root 就不顯示
-            final int n = hasRoot ? 13 : 7;
+            final int n = hasRoot ? 14 : 8;
             int k = 0;
             Ui.switchRow(this, g, k++, n, "sun", L.t("呼吸光暈"), L.t("任務執行中，螢幕四周顯示光暈"), cfg().getBoolean("glow_on", true),
                     (v, on) -> cfg().edit().putBoolean("glow_on", on).apply());
@@ -1480,6 +1480,7 @@ public class MainActivity extends Activity {
                     });
                 }).start();
             });
+            Ui.row(this, g, k++, n, "clock", L.t("手錶課表磚塊"), L.t("手錶磚塊顯示下一堂課和明天要交的作業；在這裡改課表"), Ui.chevron(this), v -> chooseWatchSchedule());
             if (hasRoot) Ui.row(this, g, k++, n, "monitor", L.t("手錶傳話：Claude Duet 送出鍵位置"), L.t("背景螢幕上按這個位置送出（像素 x,y）。留空＝自動找右下角的送出鍵"), Ui.chevron(this), v -> chooseDuetSend());
             if (hasRoot) Ui.switchRow(this, g, k++, n, "shield", L.t("無障礙自動修復"), L.t("被系統關掉時用 root 重新打開（只動 Vertex 自己的）"), A11yGuard.enabled(this),
                     (v, on) -> cfg().edit().putBoolean("a11y_guard", on).apply());
@@ -1513,6 +1514,54 @@ public class MainActivity extends Activity {
             Ui.row(this, g, 1, 2, "power", L.t("解除安裝"), L.t("還原設定、刪除 Key，最後移除本 App"), Ui.chevron(this), v -> Uninstaller.start(this));
         });
         return steps;
+    }
+
+    /** 手錶課表磚塊：改課表和「明天要交」的關鍵字，儲存後馬上傳到手錶。 */
+    private void chooseWatchSchedule() {
+        final android.widget.EditText et = new android.widget.EditText(this);
+        et.setText(WatchSchedule.table(this));
+        et.setTextSize(13);
+        et.setMinLines(6);
+        et.setHorizontallyScrolling(false);
+        final android.widget.EditText kw = new android.widget.EditText(this);
+        kw.setSingleLine(true);
+        kw.setHint(L.t("關鍵字（空白＝明天全部的活動）"));
+        kw.setText(WatchSchedule.keyword(this));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        int pad = Ui.dp(this, 20);
+        col.setPadding(pad, pad / 2, pad, 0);
+        col.addView(Ui.body(this, L.t("第一行是每節的時間，接著每天一行，科目用逗號隔開，空堂就留空。")));
+        col.addView(et);
+        col.addView(Ui.body(this, L.t("「明天要交」：行事曆明天的活動，標題有這個字的才顯示")));
+        col.addView(kw);
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(col);
+        final androidx.appcompat.app.AlertDialog dlg = new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle(L.t("手錶課表磚塊"))
+                .setView(sv)
+                .setPositiveButton(L.t("儲存"), null)
+                .setNeutralButton(L.t("還原預設"), null)
+                .setNegativeButton(L.t("取消"), null)
+                .create();
+        dlg.setOnShowListener(d -> {
+            dlg.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener(v -> et.setText(WatchSchedule.DEFAULT_TABLE));
+            dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String text = et.getText().toString();
+                try { WatchSchedule.parse(text); }
+                catch (Exception e) { android.widget.Toast.makeText(this, L.t("課表格式不對：") + e.getMessage(), android.widget.Toast.LENGTH_LONG).show(); return; }
+                WatchSchedule.prefs(this).edit().putString("table", text).putString("keyword", kw.getText().toString().trim()).apply();
+                if (checkSelfPermission(android.Manifest.permission.READ_CALENDAR) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{android.Manifest.permission.READ_CALENDAR}, 7311);
+                dlg.dismiss();
+                final android.content.Context app = getApplicationContext();
+                new Thread(() -> {
+                    String r = WatchSchedule.push(app);
+                    runOnUiThread(() -> android.widget.Toast.makeText(app, r, android.widget.Toast.LENGTH_SHORT).show());
+                }).start();
+            });
+        });
+        dlg.show();
     }
 
     /** 手錶傳話：填 Claude Duet 送出鍵在背景螢幕上的位置；「看位置」會在背景螢幕開 Claude Duet 截圖並標出會按的地方。 */

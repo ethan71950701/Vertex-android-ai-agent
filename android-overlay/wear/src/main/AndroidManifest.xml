@@ -102,6 +102,21 @@
                 android:resource="@drawable/ic_vertex" />
         </service>
 
+        <!-- 課表磚塊：下一堂課和明天要交的（課表在手機的 Vertex 設定裡改） -->
+        <service
+            android:name=".ScheduleTile"
+            android:exported="true"
+            android:icon="@drawable/ic_vertex"
+            android:label="課表"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/ic_vertex" />
+        </service>
+
         <!-- 收手機傳回來的結果（/vertex/ack）和 Claude 的回覆（/vertex/reply） -->
         <service
             android:name=".WatchListener"
@@ -109,6 +124,10 @@
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/vertex" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+                <data android:scheme="wear" android:host="*" android:path="/vertex/tile" />
             </intent-filter>
         </service>
     </application>

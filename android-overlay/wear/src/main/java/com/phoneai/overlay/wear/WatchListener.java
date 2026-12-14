@@ -18,6 +18,17 @@ public class WatchListener extends WearableListenerService {
     static final String CH = "claude_reply";
     static volatile boolean visible;   // AskActivity 正在前景
 
+    /** 手機傳來的課表磚塊資料（/vertex/tile）：存起來，請系統重畫課表磚塊。 */
+    @Override
+    public void onDataChanged(com.google.android.gms.wearable.DataEventBuffer events) {
+        for (com.google.android.gms.wearable.DataEvent ev : events) {
+            if (ev.getType() != com.google.android.gms.wearable.DataEvent.TYPE_CHANGED) continue;
+            com.google.android.gms.wearable.DataItem item = ev.getDataItem();
+            if (!ScheduleTile.PATH.equals(item.getUri().getPath()) || item.getData() == null) continue;
+            ScheduleTile.save(this, new String(item.getData(), StandardCharsets.UTF_8));
+        }
+    }
+
     @Override
     public void onMessageReceived(MessageEvent e) {
         String text = new String(e.getData(), StandardCharsets.UTF_8).trim();

@@ -244,7 +244,9 @@ public class AskActivity extends Activity {
         updateAwake();
         list.removeAllViews();
         JSONArray a = Store.all(this);
-        empty.setVisibility(a.length() == 0 ? View.VISIBLE : View.GONE);
+        boolean hasOld = Store.history(this).length() > 0;
+        empty.setVisibility(a.length() == 0 && !hasOld ? View.VISIBLE : View.GONE);   // 有之前的對話就直接顯示它們
+        renderHistory(a.length() > 0);
         for (int i = 0; i < a.length(); i++) {
             JSONObject o = a.optJSONObject(i);
             if (o == null) continue;
@@ -313,6 +315,69 @@ public class AskActivity extends Activity {
         JSONObject last = a.length() == 0 ? null : a.optJSONObject(a.length() - 1);
         if (last != null && !"me".equals(last.optString("k"))) setStatus(null);   // 手機回報了，或 Claude 回了
         if (toBottom) scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    /** 之前的對話：放在這次的上面、顏色淡一點；畫面停在最下面，往上滑才看得到。 */
+    private void renderHistory(boolean hasNow) {
+        JSONArray h = Store.history(this);
+        if (h.length() == 0) return;
+        list.addView(divider("之前的對話"));
+        java.text.SimpleDateFormat day = new java.text.SimpleDateFormat("M/d HH:mm", java.util.Locale.US);
+        long lastAt = 0;
+        for (int i = 0; i < h.length(); i++) {
+            JSONObject o = h.optJSONObject(i);
+            if (o == null) continue;
+            long at = o.optLong("at");
+            boolean me = "me".equals(o.optString("k"));
+            if (me && at - lastAt > 30 * 60 * 1000L) {   // 隔了半小時以上：標一下時間
+                TextView when = new TextView(this);
+                when.setText(day.format(new java.util.Date(at)));
+                when.setTextColor(MUTED);
+                when.setTextSize(10);
+                when.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                wp.topMargin = dp(10);
+                list.addView(when, wp);
+            }
+            lastAt = at;
+            TextView tv = new TextView(this);
+            tv.setText(o.optString("t"));
+            tv.setLineSpacing(0, 1.15f);
+            tv.setAlpha(0.6f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(6);
+            if (me) {
+                tv.setTextColor(TEXT);
+                tv.setTextSize(12);
+                GradientDrawable b = new GradientDrawable();
+                b.setColor(SURFACE);
+                b.setCornerRadius(dp(14));
+                tv.setBackground(b);
+                tv.setPadding(dp(10), dp(6), dp(10), dp(6));
+                lp.gravity = Gravity.END;
+                lp.leftMargin = dp(16);
+            } else {
+                tv.setTextColor(TEXT);
+                tv.setTextSize(13);
+                tv.setTypeface(Typeface.create(Typeface.SERIF, Typeface.NORMAL));
+                lp.width = LinearLayout.LayoutParams.MATCH_PARENT;
+            }
+            list.addView(tv, lp);
+        }
+        if (hasNow) list.addView(divider("這次"));
+    }
+
+    private View divider(String label) {
+        TextView d = new TextView(this);
+        d.setText("— " + label + " —");
+        d.setTextColor(MUTED);
+        d.setTextSize(10);
+        d.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        lp.bottomMargin = dp(2);
+        d.setLayoutParams(lp);
+        return d;
     }
 
     /** 等 Claude 回覆時顯示的三個小圓點，輪流亮起來。 */
