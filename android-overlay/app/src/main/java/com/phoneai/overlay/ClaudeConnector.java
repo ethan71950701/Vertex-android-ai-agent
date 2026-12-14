@@ -32,13 +32,14 @@ final class ClaudeConnector {
         RemoteControl.forget(RemoteControl.CONNECTOR);
         if (on) {
             auth(c).resetLock();
-            ConnectorService.start(c);
+            bringUp(c);
             TransferStore.log(c, L.t("已開啟：Claude 連接器"));
         } else {
             RemoteControl.stopTaskOf(RemoteControl.CONNECTOR);
             RemoteControl.cancelNotice(c);
             cancelCode(c);
             c.stopService(new Intent(c, ConnectorService.class));
+            ConnectorCore.stop(c);
             TransferStore.log(c, L.t("已關閉：Claude 連接器"));
         }
     }
@@ -75,7 +76,18 @@ final class ClaudeConnector {
 
     /** App 啟動時：開關開著就把伺服器帶起來（重開機後打開 App 一次即可）。 */
     static void resume(Context c) {
-        if (enabled(c) && !ConnectorService.running) ConnectorService.start(c);
+        if (enabled(c)) bringUp(c);
+    }
+
+    /** 依模式帶起連接器：安靜模式直接在程序裡開伺服器、收掉常駐通知；否則用常駐通知服務。 */
+    static void bringUp(Context c) {
+        if (ConnectorCore.quiet(c)) {
+            String err = ConnectorCore.start(c);
+            if (err != null) TransferStore.log(c, L.t("Claude 連接器啟動失敗：") + err);
+            c.stopService(new Intent(c, ConnectorService.class));
+        } else {
+            ConnectorService.start(c);
+        }
     }
 
     /** 有人要連線：跳通知顯示驗證碼（10 分鐘後自己消失）。 */

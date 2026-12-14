@@ -2063,6 +2063,11 @@ final class LEn {
         m.put("開公網", "Go public");
         m.put("關公網", "Stop public");
         m.put("Claude 連接器啟動失敗：", "Claude connector failed to start: ");
+        m.put("連接器安靜模式", "Quiet connector mode");
+        m.put("不開常駐通知，也不會出現在「運作中的應用程式」；靠「通知存取」讓連接器一直在背景，重開機後也會自己開好。沒開通知存取時會自動改用常駐通知。預設開", "No ongoing notification and no entry in Active apps; notification access keeps the connector running in the background, and it comes back by itself after a restart. Without notification access it falls back to the ongoing notification. On by default");
+        m.put("模式：安靜（沒有常駐通知）", "Mode: quiet (no ongoing notification)");
+        m.put("模式：常駐通知", "Mode: ongoing notification");
+        m.put("模式：常駐通知（安靜模式要先開通知存取）", "Mode: ongoing notification (quiet mode needs notification access first)");
         m.put("Claude 連接器已開啟", "Claude connector is on");
         m.put("本機 127.0.0.1:%d，要用通道（cloudflared）開成 HTTPS 網址；到「設定 → 執行任務時」可以關閉", "Local 127.0.0.1:%d; expose it as an HTTPS URL with a tunnel (cloudflared). Turn it off in Settings → While a task runs");
         m.put("在本機 127.0.0.1:47323 開 MCP 伺服器，按「開公網」（要 root）或用 Termux 的 cloudflared 開成 HTTPS 網址後，把「網址/mcp」加成 Claude 的自訂連接器。每次連線手機會跳通知顯示 6 位數驗證碼，要在授權頁輸入。付款、傳送、刪除、銀行 App、登入頁一律先在手機上問你。預設關", "Runs an MCP server on this phone at 127.0.0.1:47323. Tap \"Go public\" (needs root) or run cloudflared in Termux to get an HTTPS URL, then add \"URL/mcp\" as a custom connector in Claude. Each connection shows a 6-digit code in a notification that you enter on the sign-in page. Payments, sending, deleting, banking apps and login pages always ask you on the phone first. Off by default");

@@ -1388,6 +1388,13 @@ public class MainActivity extends Activity {
                             ClaudeConnector.setEnabled(this, on);
                             v.postDelayed(() -> { if (st[0] != null) st[0].setText(connectorStatus()); }, 800);
                         });
+                Ui.switchRow(this, g, 0, 1, "bell", L.t("連接器安靜模式"), L.t("不開常駐通知，也不會出現在「運作中的應用程式」；靠「通知存取」讓連接器一直在背景，重開機後也會自己開好。沒開通知存取時會自動改用常駐通知。預設開"),
+                        ConnectorCore.quietPref(this), (v, on) -> {
+                            ConnectorCore.setQuietPref(this, on);
+                            if (on && !NotifListener.enabled(this)) new Thread(() -> NotifListener.ensure(getApplicationContext()), "notif-ensure").start();
+                            if (ClaudeConnector.enabled(this)) ClaudeConnector.bringUp(this);
+                            v.postDelayed(() -> { if (st[0] != null) st[0].setText(connectorStatus()); }, 800);
+                        });
                 LinearLayout innerC = Ui.card(this, g);
                 st[0] = Ui.body(this, connectorStatus());
                 innerC.addView(st[0]);
@@ -1746,11 +1753,12 @@ public class MainActivity extends Activity {
     /** Claude 連接器的狀態（設定頁）：伺服器一行＋公網通道一行。 */
     private String connectorStatus() {
         if (!ClaudeConnector.enabled(this)) return L.t("連接器：關閉");
-        if (!ConnectorService.running) {
-            String e = ConnectorService.lastError;
+        if (!ConnectorCore.running) {
+            String e = ConnectorCore.lastError;
             return L.t("連接器：沒在執行") + (e == null || e.isEmpty() ? "" : "（" + e + "）");
         }
-        String s = String.format(L.t("連接器：執行中，本機 http://127.0.0.1:%d；已連線 %d 個"), ClaudeConnector.PORT, ClaudeConnector.auth(this).activeCount());
+        String s = String.format(L.t("連接器：執行中，本機 http://127.0.0.1:%d；已連線 %d 個"), ClaudeConnector.PORT, ClaudeConnector.auth(this).activeCount())
+                + "\n" + (ConnectorCore.quiet(this) ? L.t("模式：安靜（沒有常駐通知）") : ConnectorCore.quietPref(this) ? L.t("模式：常駐通知（安靜模式要先開通知存取）") : L.t("模式：常駐通知"));
         String u = ConnectorTunnel.publicUrl;
         if (!u.isEmpty()) return s + "\n" + String.format(L.t("公網網址：%s/mcp（加到 Claude 的自訂連接器）"), u) + "\n" + L.t("網址每次開通道都會換，換了要到 Claude 重加連接器");
         String t = ConnectorTunnel.status;
@@ -1759,7 +1767,7 @@ public class MainActivity extends Activity {
 
     /** 「開公網」：沒 root 就說明；cloudflared 沒下載過先問要不要下載，再開通道。 */
     private void startTunnel(Runnable refresh) {
-        if (!ClaudeConnector.enabled(this) || !ConnectorService.running) {
+        if (!ClaudeConnector.enabled(this) || !ConnectorCore.running) {
             android.widget.Toast.makeText(this, L.t("先打開上面的連接器開關"), android.widget.Toast.LENGTH_SHORT).show();
             return;
         }

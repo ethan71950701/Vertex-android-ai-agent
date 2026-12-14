@@ -10,29 +10,26 @@ import android.content.pm.ServiceInfo;
 import android.os.IBinder;
 
 /**
- * Claude 連接器的常駐服務：在 127.0.0.1 開 ConnectorServer（外面連不進來，靠 Termux 的通道轉出去）。
- * 開關在「設定 → 執行任務時」；常駐通知上有「關閉連接器」。
+ * Claude 連接器的常駐通知版：安靜模式關掉、或沒開通知存取時才用（見 ConnectorCore）。
+ * 伺服器本身在 ConnectorCore；開關在「設定 → 執行任務時」；常駐通知上有「關閉連接器」。
  */
 public class ConnectorService extends Service {
     static final String ACTION_OFF = "com.phoneai.overlay.CONNECTOR_OFF";
     private static final String CHANNEL = "connector";
     private static final int NOTIF_ID = 7304;
-
-    static volatile boolean running;
-    static volatile String lastError = "";
-    private ConnectorServer server;
+    private static volatile boolean shown;
 
     static void start(Context c) {
         try {
             c.startForegroundService(new Intent(c, ConnectorService.class));
         } catch (Throwable t) {
-            lastError = t.toString();
+            ConnectorCore.lastError = t.toString();
         }
     }
 
     /** 通道網址出來或關掉時更新常駐通知。 */
     static void refreshNotice(Context c) {
-        if (!running) return;
+        if (!ConnectorCore.running || !shown) return;
         try {
             ((NotificationManager) c.getSystemService(NOTIFICATION_SERVICE)).notify(NOTIF_ID, buildNotice(c));
         } catch (Throwable ignored) { }
@@ -69,52 +66,29 @@ public class ConnectorService extends Service {
                 stopSelf();
                 return START_NOT_STICKY;
             }
-            startServer();
+            if (ConnectorCore.quiet(this)) {   // 安靜模式（例如舊版留下、被系統重開的常駐服務）：伺服器改在程序裡跑，常駐通知收掉
+                String err = ConnectorCore.start(this);
+                if (err != null) TransferStore.log(this, L.t("Claude 連接器啟動失敗：") + err);
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            shown = true;
+            String err = ConnectorCore.start(this);
+            if (err != null) throw new RuntimeException(err);
             return START_STICKY;
         } catch (Throwable t) {
-            lastError = t.toString();
+            ConnectorCore.lastError = t.toString();
             TransferStore.log(this, L.t("Claude 連接器啟動失敗：") + t);
             stopSelf();
             return START_NOT_STICKY;
         }
     }
 
-    private void startServer() throws Exception {
-        if (server != null) return;
-        final Context c = getApplicationContext();
-        server = new ConnectorServer(new ConnectorServer.Host() {
-            @Override public boolean enabled() { return ClaudeConnector.enabled(c); }
-            @Override public String mcp(String body) { return RemoteControl.handleConnector(c, body); }
-            @Override public void showCode(String code, String clientName, String redirectHost) { ClaudeConnector.showCode(c, code, clientName, redirectHost); }
-            @Override public void event(String what) {
-                if (what.startsWith("authorized")) ClaudeConnector.cancelCode(c);
-            }
-        }, ClaudeConnector.auth(c));
-        try {
-            server.start(ClaudeConnector.PORT);
-        } catch (Exception e) {
-            server = null;
-            throw e;
-        }
-        running = true;
-        lastError = "";
-        if (ConnectorTunnel.auto(c) && ConnectorTunnel.downloaded(c)) {   // 按過「開公網」：連接器一開就自動帶起通道
-            Thread t = new Thread(() -> {
-                String err = ConnectorTunnel.start(c);
-                if (err != null) ConnectorTunnel.status = err;
-            }, "connector-tunnel-start");
-            t.setDaemon(true);
-            t.start();
-        }
-    }
-
     @Override
     public void onDestroy() {
-        running = false;
-        final Context app = getApplicationContext();
-        new Thread(() -> ConnectorTunnel.stop(app), "connector-tunnel-stop").start();   // 要用 root 收掉 cloudflared，不要卡主執行緒
-        if (server != null) server.stop();
-        server = null;
+        shown = false;
+        if (!(ClaudeConnector.enabled(this) && ConnectorCore.quiet(this))) ConnectorCore.stop(this);   // 換成安靜模式時伺服器留著
         super.onDestroy();
     }
 
