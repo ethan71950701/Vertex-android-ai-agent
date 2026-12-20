@@ -133,6 +133,9 @@ final class Diag {
             sb.append("== IG：databases 以外的 SQLite 檔與訊息表（只列表名、筆數、時間）==\n");
             sb.append(igHunt(c));
             sb.append('\n');
+            sb.append("== IG 新訊息在哪（每個資料庫、每張表：最近 24 小時有沒有新資料、有沒有出現最近通知裡的名字；只算數字）==\n");
+            sb.append(igLocate(c));
+            sb.append('\n');
             sb.append("== LINE 搜尋索引（只算數字，不含內容）==\n");
             sb.append(lineFts(c));
             sb.append('\n');
@@ -307,7 +310,7 @@ final class Diag {
         List<Media.Hit> other = AppDb.otherDbs(Media.IG);
         if (other.isEmpty()) sb.append("  databases 以外沒找到 SQLite 檔\n");
         for (Media.Hit h : other) {
-            sb.append("  另外的檔：").append(h.path.substring(("/data/data/" + Media.IG + "/").length())).append(" ").append(h.size / 1024).append("KB，改過 ").append(fmt(h.mtime * 1000L)).append('\n');
+            sb.append("  另外的檔：").append(h.path.substring(("/data/data/" + Media.IG + "/").length())).append(" ").append(h.size / 1024).append("KB，改過 ").append(fmt(h.mtime)).append('\n');
             list.add(h);
         }
         long since = System.currentTimeMillis() - 24 * 3_600_000L;
@@ -474,5 +477,209 @@ final class Diag {
             }
         }
         return sb.toString();
+    }
+
+    // ---- IG 新訊息定位 ----
+
+    private static final java.util.regex.Pattern REC_FIELD =
+            java.util.regex.Pattern.compile("^\\s*android\\.(conversationTitle|title|subText|text|bigText) = \"(.*)\"\\s*$");
+
+    /**
+     * 從最近記下的 IG 通知（Diag.record 的文字）挑出拿來比對的字：群組名稱、發話人、有內容的訊息文字。
+     * 回傳 {種類, 字}；去重，最多 10 個。只當比對用，診斷信裡不會印出完整的字。
+     */
+    static List<String[]> igMarkers(List<String> records) {
+        java.util.LinkedHashMap<String, String> out = new java.util.LinkedHashMap<>();
+        for (String rec : records) {
+            if (rec == null) continue;
+            for (String line : rec.split("\n")) {
+                java.util.regex.Matcher m = REC_FIELD.matcher(line);
+                if (!m.matches()) continue;
+                String k = m.group(1), v = m.group(2).replace("…", "").trim();
+                if (v.isEmpty() || v.equals("Instagram") || v.equals("null")) continue;
+                if (k.equals("text") || k.equals("bigText")) {
+                    if (Chat.isCountOnly(v) || v.contains("傳送了") || v.contains("請求登入") || v.length() < 4) continue;
+                    put(out, mark(v), "訊息文字");
+                } else if (k.equals("title")) {
+                    int i = v.indexOf('：');
+                    if (i > 0) { put(out, stripOthers(v.substring(0, i)), "群組名稱"); put(out, stripOthers(v.substring(i + 1)), "發話人"); }
+                    else put(out, stripOthers(v), "發話人");
+                } else {
+                    put(out, stripOthers(v), k.equals("conversationTitle") || k.equals("subText") ? "群組名稱" : "發話人");
+                }
+            }
+        }
+        List<String[]> r = new java.util.ArrayList<>();
+        for (java.util.Map.Entry<String, String> e : out.entrySet()) { if (r.size() >= 10) break; r.add(new String[]{e.getValue(), e.getKey()}); }
+        return r;
+    }
+
+    private static void put(java.util.Map<String, String> m, String v, String kind) {
+        if (v == null) return;
+        v = v.trim();
+        if (v.codePointCount(0, v.length()) < 2 || m.containsKey(v)) return;
+        m.put(v, kind);
+    }
+
+    /** 「某某和其他人」→「某某」。 */
+    static String stripOthers(String s) {
+        if (s == null) return null;
+        s = s.trim();
+        if (s.endsWith("和其他人")) s = s.substring(0, s.length() - 4).trim();
+        if (s.endsWith(" and others")) s = s.substring(0, s.length() - 11).trim();
+        return s;
+    }
+
+    /** 訊息文字只拿前 12 個字比對（夠特別又不會因為表情或換行對不上）。 */
+    static String mark(String v) {
+        int n = v.codePointCount(0, v.length());
+        return n <= 12 ? v : v.substring(0, v.offsetByCodePoints(0, 12));
+    }
+
+    /** 診斷信裡代表一個比對字的樣子：只露第一個字。 */
+    static String maskMarker(String v) {
+        if (v == null || v.isEmpty()) return "";
+        int first = v.offsetByCodePoints(0, 1);
+        return v.substring(0, first) + "…（" + v.codePointCount(0, v.length()) + " 字）";
+    }
+
+    /** 檔頭是不是一般 SQLite（不是的話多半加密）。 */
+    static boolean plainSqlite(File f) {
+        byte[] b = new byte[16];
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+            if (in.read(b) != 16) return false;
+        } catch (Exception e) { return false; }
+        return new String(b, 0, 15, StandardCharsets.US_ASCII).equals("SQLite format 3") && b[15] == 0;
+    }
+
+    /** 看起來像時間的欄位（名字有 time／ts）。 */
+    static List<String> timeCols(AppDb.Table t) {
+        List<String> r = new java.util.ArrayList<>();
+        for (String c : t.cols) {
+            String l = c.toLowerCase(Locale.ROOT);
+            if (l.contains("time") || l.endsWith("_ts") || l.equals("ts") || l.startsWith("ts_")) r.add(c);
+        }
+        return r;
+    }
+
+    /** 一個整數像不像時間（換成毫秒後落在 2015 年到明天之間）。 */
+    static boolean plausibleTime(long v, long nowMs) {
+        long ms = AppDb.toMs(v);
+        return ms > 1420070400000L && ms < nowMs + 86_400_000L;
+    }
+
+    /**
+     * IG 的每個 SQLite 檔（databases 裡和外面）：是不是加密、每張表最近 24 小時有沒有新資料、
+     * 最近通知裡的群組名稱／發話人／訊息文字出現在哪張表哪個欄位。只印數字和表名、欄位名，不印內容。
+     */
+    static String igLocate(Context c) {
+        StringBuilder sb = new StringBuilder();
+        long now = System.currentTimeMillis(), since = now - 24 * 3_600_000L, deadline = now + 150_000L;
+        List<String> recs = new java.util.ArrayList<>();
+        JSONArray a = readAll(c).optJSONArray(Media.IG);
+        if (a != null) for (int i = 0; i < a.length(); i++) recs.add(a.optString(i));
+        List<String[]> markers = igMarkers(recs);
+        if (markers.isEmpty()) sb.append("  還沒有可比對的 IG 通知（先開著通知信收幾則 IG 訊息再按診斷）\n");
+        else {
+            sb.append("  比對用的字（只露第一個字）：");
+            for (int i = 0; i < markers.size(); i++) sb.append(i == 0 ? "" : "、").append('#').append(i + 1).append(markers.get(i)[0]).append(' ').append(maskMarker(markers.get(i)[1]));
+            sb.append('\n');
+        }
+        List<Media.Hit> list = new java.util.ArrayList<>();
+        for (Media.Hit h : AppDb.listDbs(Media.IG)) {
+            String n = h.path.substring(h.path.lastIndexOf('/') + 1);
+            if (n.endsWith("-wal") || n.endsWith("-shm") || n.endsWith("-journal") || n.endsWith(".lck") || h.size < 4 * 1024) continue;
+            list.add(h);
+        }
+        list.addAll(AppDb.otherDbs(Media.IG));
+        int files = 0;
+        for (Media.Hit h : list) {
+            String rel = h.path.startsWith("/data/data/" + Media.IG + "/") ? h.path.substring(("/data/data/" + Media.IG + "/").length()) : h.path;
+            if (System.currentTimeMillis() > deadline) { sb.append("  （時間到，後面的檔沒看：").append(rel).append(" 起）\n"); break; }
+            if (h.size > 300L * 1024 * 1024 || files >= 60) continue;
+            File f = AppDb.copy(c, Media.IG, h.path);
+            String head = "  " + rel + " " + h.size / 1024 + "KB，改過 " + fmt(h.mtime);
+            if (f == null) { sb.append(head).append("：複製失敗\n"); continue; }
+            files++;
+            try {
+                if (!plainSqlite(f)) { sb.append(head).append("：不是一般 SQLite（可能加密），檔頭 ").append(hexHead(f)).append('\n'); continue; }
+                try (SQLiteDatabase db = SQLiteDatabase.openDatabase(f.getAbsolutePath(), null, SQLiteDatabase.OPEN_READWRITE)) {
+                    List<AppDb.Table> ts = AppDb.tables(db);
+                    StringBuilder one = new StringBuilder();
+                    int shownTables = 0, recentTables = 0, hitTables = 0;
+                    for (AppDb.Table t : ts) {
+                        if (System.currentTimeMillis() > deadline) { one.append("    （時間到，這個檔後面的表沒看）\n"); break; }
+                        if (t.name.startsWith("sqlite_") || t.name.equals("android_metadata")) continue;
+                        long cnt = scalar(db, "SELECT COUNT(*) FROM " + AppDb.q(t.name));
+                        if (cnt <= 0) continue;
+                        // 最近 24 小時的筆數：找最新值像時間的那個欄位
+                        String bestCol = null; long bestMax = 0;
+                        for (String col : timeCols(t)) {
+                            long mx = scalar(db, "SELECT MAX(" + AppDb.q(col) + ") FROM " + AppDb.q(t.name) + " WHERE typeof(" + AppDb.q(col) + ") = 'integer'");
+                            if (mx > 0 && plausibleTime(mx, now) && AppDb.toMs(mx) > AppDb.toMs(bestMax)) { bestMax = mx; bestCol = col; }
+                        }
+                        long rec = 0;
+                        if (bestCol != null) rec = scalar(db, "SELECT COUNT(*) FROM " + AppDb.q(t.name) + " WHERE " + AppDb.q(bestCol) + " >= " + AppDb.fromMs(since, bestMax));
+                        // 比對字：先整張表一次，有中才逐欄
+                        StringBuilder hits = new StringBuilder();
+                        if (cnt <= 300_000 && !markers.isEmpty()) {
+                            for (int i = 0; i < markers.size(); i++) {
+                                String like = "%" + markers.get(i)[1].replace("%", "").replace("_", "") + "%";
+                                StringBuilder where = new StringBuilder();
+                                for (String col : t.cols) where.append(where.length() == 0 ? "" : " OR ").append("CAST(").append(AppDb.q(col)).append(" AS TEXT) LIKE ?1");
+                                if (where.length() == 0) continue;
+                                long tot = scalarArgs(db, "SELECT COUNT(*) FROM " + AppDb.q(t.name) + " WHERE " + where, like);
+                                if (tot <= 0) continue;
+                                List<String> cols = new java.util.ArrayList<>();
+                                for (String col : t.cols) {
+                                    long n1 = scalarArgs(db, "SELECT COUNT(*) FROM " + AppDb.q(t.name) + " WHERE CAST(" + AppDb.q(col) + " AS TEXT) LIKE ?1", like);
+                                    if (n1 > 0) cols.add(col + "×" + n1 + "（" + colType(db, t.name, col) + "）");
+                                }
+                                hits.append(hits.length() == 0 ? "" : "；").append('#').append(i + 1).append(" 在 ").append(String.join(",", cols));
+                            }
+                        }
+                        boolean show = rec > 0 || hits.length() > 0;
+                        if (rec > 0) recentTables++;
+                        if (hits.length() > 0) hitTables++;
+                        if (!show || shownTables >= 40) continue;
+                        shownTables++;
+                        one.append("    ").append(t.name).append("（").append(cnt).append(" 筆");
+                        if (bestCol != null) one.append("，").append(bestCol).append(" 最新 ").append(fmt(AppDb.toMs(bestMax))).append("，24 小時內 ").append(rec).append(" 筆");
+                        one.append("）");
+                        if (hits.length() > 0) one.append(" 比對：").append(hits);
+                        String cols = String.join(",", t.cols);
+                        if (cols.length() > 300) cols = cols.substring(0, 300) + "…";
+                        one.append("\n      欄位：").append(cols).append('\n');
+                    }
+                    sb.append(head).append("：一般 SQLite，").append(ts.size()).append(" 張表，24 小時內有新資料的 ").append(recentTables).append(" 張，對到通知裡的字 ").append(hitTables).append(" 張\n").append(one);
+                }
+            } catch (Exception e) {
+                sb.append(head).append("：打不開（").append(e.getClass().getSimpleName()).append("：").append(cut(String.valueOf(e.getMessage()))).append("）\n");
+            } finally {
+                for (String suf : new String[]{"", "-wal", "-shm", "-journal"}) new File(f.getParentFile(), f.getName() + suf).delete();
+            }
+        }
+        if (list.isEmpty()) sb.append("  列不到 IG 的資料庫檔\n");
+        return sb.toString();
+    }
+
+    private static String hexHead(File f) {
+        byte[] b = new byte[8];
+        int n = 0;
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) { n = Math.max(0, in.read(b)); } catch (Exception ignored) { }
+        return hex(java.util.Arrays.copyOf(b, n), 8);
+    }
+
+    /** 這個欄位裡最常見的資料型別（text／blob／integer）。 */
+    private static String colType(SQLiteDatabase db, String table, String col) {
+        try (android.database.Cursor cu = db.rawQuery("SELECT typeof(" + AppDb.q(col) + ") t, COUNT(*) n FROM " + AppDb.q(table) + " GROUP BY t ORDER BY n DESC LIMIT 1", null)) {
+            if (cu.moveToFirst()) return cu.getString(0);
+        } catch (Exception ignored) { }
+        return "?";
+    }
+
+    static long scalarArgs(SQLiteDatabase db, String sql, String arg) {
+        try (android.database.Cursor cu = db.rawQuery(sql, new String[]{arg})) { if (cu.moveToFirst() && !cu.isNull(0)) return cu.getLong(0); } catch (Exception ignored) { }
+        return -1;
     }
 }
