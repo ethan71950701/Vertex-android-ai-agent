@@ -44,6 +44,66 @@ final class ConnectorTunnel {
 
     private static Process proc;
 
+    // 開、關、重試都排在同一條執行緒上依序做：以前各開各的執行緒，連接器關掉馬上再開時，舊的「關」會把新開的通道收掉
+    private static final java.util.concurrent.ScheduledExecutorService EXEC = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "connector-tunnel-ops");
+        t.setDaemon(true);
+        return t;
+    });
+    private static final java.util.concurrent.atomic.AtomicInteger GEN = new java.util.concurrent.atomic.AtomicInteger();   // 每次使用者（或連接器）開、關就加一：舊的重試看到不一樣就不做
+    private static int attempts;
+    private static boolean everUp;
+    private static long upAt;
+    private static String lastUrl = "";
+
+    /** 連接器一開：帶起通道（排隊做）。 */
+    static void startAsync(Context c) {
+        final int g = GEN.incrementAndGet();
+        EXEC.execute(() -> { if (g == GEN.get()) { fresh(); String err = start(c); if (err != null) set(err); } });
+    }
+
+    /** 關通道（排隊做）。 */
+    static void stopAsync(Context c) {
+        GEN.incrementAndGet();
+        EXEC.execute(() -> stop(c));
+    }
+
+    /** 設定頁的「開公網」：先收掉舊的（可能換了公網方式），沒下載過就下載，再開。done 在做完後叫。 */
+    static void openAsync(Context c, Runnable done) {
+        final int g = GEN.incrementAndGet();
+        EXEC.execute(() -> {
+            stop(c);
+            String err = null;
+            if (!downloaded(c)) err = ngrok(c) ? downloadNgrok(c) : download(c);
+            if (g == GEN.get()) {   // 下載時使用者可能又關掉了
+                fresh();
+                if (err == null) err = start(c);
+                if (err != null) set(err); else setAuto(c, true);
+            }
+            done.run();
+        });
+    }
+
+    private static synchronized void fresh() { attempts = 0; everUp = false; lastUrl = ""; }
+
+    /** 通道自己斷掉（不是我們關的）：還要用的話，過一會再開。只在持有鎖時呼叫。 */
+    private static void retryLater(Context c, boolean limited) {
+        if (!wanted(c)) return;
+        if (upAt > 0 && System.currentTimeMillis() - upAt > TunnelRetry.STABLE_MS) attempts = 0;
+        upAt = 0;
+        long wait = TunnelRetry.delayMs(++attempts, everUp, limited);
+        if (wait < 0) return;
+        final int g = GEN.get();
+        set(status + "\n" + String.format(L.t("%d 秒後自動再開一次"), wait / 1000));
+        EXEC.schedule(() -> {
+            if (g != GEN.get() || !wanted(c)) return;
+            String err = start(c);
+            if (err != null) synchronized (ConnectorTunnel.class) { set(err); retryLater(c, false); }
+        }, wait, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    private static boolean wanted(Context c) { return ClaudeConnector.enabled(c) && ConnectorCore.running && auto(c); }
+
     static File bin(Context c) { return new File(c.getFilesDir(), "cloudflared-" + VERSION); }
 
     static boolean downloaded(Context c) {
@@ -202,7 +262,7 @@ final class ConnectorTunnel {
     }
 
     /** 開通道（用 root 執行 cloudflared）。成功開始回 null，否則回原因；網址出來後 publicUrl 會有值。在背景執行緒呼叫。 */
-    static synchronized String start(Context c) {
+    private static synchronized String start(Context c) {
         if (running) return null;
         if (!Root.isRoot()) return L.t("一鍵公網要 root。沒有 root 請照說明在 Termux 開通道");
         final boolean ng = ngrok(c);
@@ -237,7 +297,11 @@ final class ConnectorTunnel {
                             String u = ng ? findNgrokUrl(line) : findUrl(line);
                             if (u != null) {
                                 publicUrl = u;
-                                set(L.t("通道已開好"));
+                                String before;
+                                synchronized (ConnectorTunnel.class) { everUp = true; upAt = System.currentTimeMillis(); before = lastUrl; lastUrl = u; }
+                                boolean changed = !before.isEmpty() && !before.equals(u);
+                                set(changed ? L.t("通道重新開好了，但網址換了：要到 Claude 的自訂連接器更新網址（ngrok 固定網址不會換）") : L.t("通道已開好"));
+                                if (changed) Notify.notifyText(c, L.t("Claude 連接器的公網網址換了"), L.t("通道斷線後重新開好，舊網址不能用了。請到「設定 → 執行任務時」按「複製網址」，貼到 Claude 的自訂連接器。"), 7306);
                                 ConnectorService.refreshNotice(c);
                                 TransferStore.log(c, L.t("Claude 連接器的公網通道已開好：") + publicUrl);
                             } else if (line.contains("429") || line.contains("Too Many Requests")) {
@@ -253,11 +317,12 @@ final class ConnectorTunnel {
                         boolean had = !publicUrl.isEmpty();
                         publicUrl = "";
                         DnsRelay.stop();
-                        if (had) set(L.t("通道已關閉"));
+                        if (had) set(L.t("通道斷了"));
                         else if (!status.contains("429")) {
                             set(L.t("通道沒開起來：") + whyOf(new java.util.ArrayList<>(tail)));
                             CrashLog.w("ConnectorTunnel", String.join(" | ", tail));
                         }
+                        retryLater(c, !had && status.contains("429"));
                         ConnectorService.refreshNotice(c);
                     }
                 }
@@ -273,7 +338,7 @@ final class ConnectorTunnel {
     }
 
     /** 關通道。 */
-    static void stop(Context c) {
+    private static void stop(Context c) {
         Process p;
         synchronized (ConnectorTunnel.class) {
             p = proc;

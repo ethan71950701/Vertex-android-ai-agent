@@ -1403,7 +1403,7 @@ public class MainActivity extends Activity {
                 Ui.buttons(this, innerC, Ui.tonal(this, L.t("開公網"), v -> startTunnel(refresh)),
                         Ui.tonal(this, L.t("關公網"), v -> {
                             ConnectorTunnel.setAuto(this, false);
-                            new Thread(() -> ConnectorTunnel.stop(getApplicationContext())).start();
+                            ConnectorTunnel.stopAsync(getApplicationContext());
                         }),
                         Ui.tonal(this, L.t("複製網址"), v -> {
                             String u = ConnectorTunnel.publicUrl;
@@ -1826,17 +1826,7 @@ public class MainActivity extends Activity {
         final android.content.Context app = getApplicationContext();
         final boolean ng = ConnectorTunnel.ngrok(this);
         if (ng && !ConnectorTunnel.hasNgrokToken(this)) { askNgrokToken(refresh); return; }
-        final Runnable go = () -> new Thread(() -> {
-            ConnectorTunnel.stop(app);   // 換了公網方式時，先收掉另一個
-            if (!ConnectorTunnel.downloaded(app)) {
-                String err = ng ? ConnectorTunnel.downloadNgrok(app) : ConnectorTunnel.download(app);
-                if (err != null) { ConnectorTunnel.status = err; refresh.run(); return; }
-            }
-            String err = ConnectorTunnel.start(app);
-            if (err != null) ConnectorTunnel.status = err;
-            else ConnectorTunnel.setAuto(app, true);
-            refresh.run();
-        }, "connector-tunnel-ui").start();
+        final Runnable go = () -> ConnectorTunnel.openAsync(app, refresh);
         if (!Root.isRoot()) {
             new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                     .setTitle(L.t("一鍵公網要 root"))

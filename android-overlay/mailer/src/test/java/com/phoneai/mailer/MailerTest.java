@@ -126,6 +126,33 @@ public class MailerTest {
         assertEquals(0, Mailer.addHistory(new JSONArray(), seen, items).length());   // 再讀一次也不重複
     }
 
+    @Test public void repeatedChatMessagesAreAllKept() throws Exception {
+        long t = 1_765_450_000_000L;
+        java.util.List<AppDb.Row> rows = new java.util.ArrayList<>();
+        for (String s : new String[]{"好", "3點見", "5點見", "好", "打8%折", "打9%折"}) {
+            AppDb.Row r = new AppDb.Row(); r.time = t + rows.size() * 60_000L; r.text = s; r.sender = "小明"; rows.add(r);
+        }
+        java.util.List<JSONObject> items = AppDb.items("Instagram", "com.instagram.android", rows);
+        JSONObject seen = new JSONObject();
+        assertEquals(6, Mailer.addHistory(new JSONArray(), seen, items).length());
+        assertEquals(0, Mailer.addHistory(new JSONArray(), seen, items).length());   // 再讀一次不重複
+        java.util.List<JSONObject> line = new java.util.ArrayList<>();   // 從通知紀錄補的 LINE 訊息也一樣
+        line.add(Mailer.item("LINE", "jp.naver.line.android", t, "小明", "3點見"));
+        line.add(Mailer.item("LINE", "jp.naver.line.android", t + 60_000L, "小明", "5點見"));
+        line.add(Mailer.item("LINE", "jp.naver.line.android", t + 120_000L, "小明", "傳送中 10%"));
+        line.add(Mailer.item("LINE", "jp.naver.line.android", t + 121_000L, "小明", "傳送中 20%"));
+        assertEquals(3, Mailer.addHistory(new JSONArray(), new JSONObject(), line).length());
+    }
+
+    @Test public void sendFailureAlerts() {
+        long now = 100 * 3_600_000L;
+        assertTrue(SendAlert.due(true, 1, 0, now));          // 授權失效：第一次就提醒
+        assertFalse(SendAlert.due(false, 2, 0, now));
+        assertTrue(SendAlert.due(false, 3, 0, now));
+        assertFalse(SendAlert.due(true, 9, now - 3_600_000L, now));   // 一天只提醒一次
+        assertTrue(SendAlert.due(true, 9, now - SendAlert.AGAIN_MS, now));
+    }
+
     @Test public void diagnosticMailIsOwnMail() {
         assertTrue(Mailer.isOwnMail("[Vertex] 通知診斷 2026-12-12", ""));
     }

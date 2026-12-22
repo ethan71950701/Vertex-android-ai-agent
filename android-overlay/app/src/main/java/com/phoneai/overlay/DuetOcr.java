@@ -51,8 +51,8 @@ final class DuetOcr {
                 String cmd = vd > 0 ? "screencap -d " + BgDisplay.sf + " -p" : "screencap -p";
                 Process p = new ProcessBuilder(Root.su(), "-c", cmd).redirectErrorStream(false).start();
                 p.getOutputStream().close();
-                byte[] png = p.getInputStream().readAllBytes();
-                p.waitFor();
+                ProcRun.Bytes pr = ProcRun.drainBytes(p, 15_000, 64 * 1024 * 1024);   // 有逾時：手錶傳話只有一條執行緒，卡住的話後面全部都不會動
+                byte[] png = pr.ok() ? pr.data : new byte[0];
                 Bitmap b = png.length < 100 ? null : BitmapFactory.decodeByteArray(png, 0, png.length);
                 if (b != null) return b;
             } catch (Throwable ignored) { }
@@ -221,8 +221,16 @@ final class DuetOcr {
         if (!Root.isRoot()) return L.t("需要 root。");
         String comp = DuetBg.shareComponent();
         if (comp == null) return L.t("Claude Duet 不接受分享文字");
-        if (BgDisplay.active) return L.t("背景螢幕正在用，等一下再試");
         if (DuetBg.userIsInDuet(c)) return L.t("你正開著 Claude Duet，先離開它再試");
+        if (!AgentLoop.holdForWatch()) return L.t("背景螢幕正在用，等一下再試");
+        try {
+            return BgDisplay.active ? L.t("背景螢幕正在用，等一下再試") : previewHeld(c, comp);
+        } finally {
+            AgentLoop.releaseWatch();
+        }
+    }
+
+    private static String previewHeld(Context c, String comp) {
         Maintenance.suRun("am force-stop " + DuetBg.DUET);
         if (!BgDisplay.start(c, DuetBg.DUET)) return L.t("背景螢幕建立失敗");
         try {

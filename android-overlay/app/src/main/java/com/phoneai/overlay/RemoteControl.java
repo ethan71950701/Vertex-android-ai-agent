@@ -102,9 +102,19 @@ final class RemoteControl {
         if ("list_files".equals(name) || "read_file".equals(name)) return files(c, peer, who, name, a);
         if ("send_to_watch".equals(name)) return toWatch(c, a.optString("text").trim());
         if ("read_logs".equals(name)) return ConnectorLogs.read(c, a);
-        if (AgentLoop.busy()) return McpServerCore.Result.fail("The phone is busy with another automated task. Try again later.");
         // 手錶傳話正在用它自己的背景螢幕送字：別的遠端動作等它做完，不然會點到它的畫面或把它關掉
-        if (DuetBg.display >= 0 && !BgDisplay.remote) return McpServerCore.Result.fail("The phone is passing a watch message to Claude Duet right now. Try again in about 20 seconds.");
+        if (AgentLoop.heldByWatch()) return McpServerCore.Result.fail("The phone is passing a watch message to Claude Duet right now. Try again in about 20 seconds.");
+        if (AgentLoop.busy()) return McpServerCore.Result.fail("The phone is busy with another automated task. Try again later.");
+        String lostNote = "";
+        if (BgDisplay.remoteLost) switch (RemoteGuard.afterLost(name)) {
+            case BLOCK: return McpServerCore.Result.fail("Not done: the background screen has closed (it closes after " + BgDisplay.REMOTE_KEEP_S + " seconds without a call, or when the phone needs it for something else). This action would have landed on the user's main screen. "
+                    + "Call open_app with background=true to continue in the background, or call screen_read first if you really mean the main screen.");
+            case NOTE:   // 看過主畫面就知道自己在哪了，之後的動作不再擋
+                BgDisplay.remoteLost = false;
+                lostNote = "Note: the background screen has closed. This is the user's MAIN screen.\n";
+                break;
+            default: break;
+        }
         if (BgDisplay.remote) BgDisplay.keepRemote(); else BgDisplay.stopIfLingering();   // 遠端開的背景螢幕：讀畫面也算有在用，延長保留時間
         if ("close_background".equals(name)) return run(c, new JSONObject().put("action", "close_background"), null);
 
@@ -117,14 +127,22 @@ final class RemoteControl {
             if (ans == 2) approve(peer, sens[0]);
         }
         int[] wh = AgentLoop.screenSize();
+        if (sens == null) {   // 讀不到畫面就認不出銀行 App 和「付款」按鈕：以前會直接做，現在先問
+            String blind = RemoteGuard.blindKey(name, a.optString("key"), fg, ElementList.collect(wh[0], wh[1]).isEmpty());
+            if (blind != null && !ok.contains(blind)) {
+                int ans = ConfirmActivity.askTri(c, String.format(L.t("「%s」想遠端操作這支手機（%s），但 Vertex 現在讀不到畫面上的內容（無障礙沒開，或這個 App 不給讀），沒辦法判斷是不是銀行、付款或傳送。要允許嗎？"), who, what(name, a)), true);
+                if (ans == 0) return declined();
+                if (ans == 2) approve(peer, blind);
+            }
+        }
         switch (name) {
             case "screen_read":
-                return McpServerCore.Result.ok(screenText(c, fg, wh));
+                return McpServerCore.Result.ok(lostNote + screenText(c, fg, wh));
             case "screenshot": {
                 int width = Math.max(240, Math.min(1080, a.optInt("width", 720)));
                 String b64 = AgentLoop.screenshot(width);
                 if (b64 == null) return McpServerCore.Result.fail("Screenshot failed (no root/Shizuku permission, or the accessibility service is off).");
-                return McpServerCore.Result.image("Screenshot of " + appName(c, fg) + ", " + width + " px wide. Coordinates for actions are 0-1000.", b64);
+                return McpServerCore.Result.image(lostNote + "Screenshot of " + appName(c, fg) + ", " + width + " px wide. Coordinates for actions are 0-1000.", b64);
             }
             case "tap": case "long_press": {
                 double x = a.optDouble("x"), y = a.optDouble("y");

@@ -167,6 +167,7 @@ final class Mailer {
 
     static void setEnabled(Context c, boolean enabled) {
         prefs(c).edit().putBoolean(P_ON, enabled).remove(P_ERR).apply();
+        SendAlert.clear(c);
         if (enabled) {
             prefs(c).edit().putLong(P_HFROM, System.currentTimeMillis()).apply();   // 通知紀錄只補「開啟之後」的，不會一開就把前一天的全寄出去
             ensureJob(c); scheduleTick(c);
@@ -198,6 +199,7 @@ final class Mailer {
             if (refresh.isEmpty()) return "Google 沒有給長期授權，請到 myaccount.google.com/permissions 移除舊的授權後再登入一次";
             writePrivate(tokenFile(c), refresh);
             prefs(c).edit().putString(P_EMAIL, GmailOAuth.emailFromIdToken(t.optString("id_token", ""))).remove(P_ERR).apply();
+            SendAlert.clear(c);
             return null;
         } catch (Exception e) {
             return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
@@ -205,12 +207,16 @@ final class Mailer {
     }
 
     /** 寄出一封信到收件信箱；回傳 null 表示成功，否則是失敗原因。 */
+    private static volatile boolean lastReauth;   // 最近一次寄信失敗是因為 Google 授權失效
+
     static String sendMail(Context c, String subject, String body) {
+        lastReauth = false;
         try {
             String access = GmailOAuth.accessToken(clientId(c), readPrivate(secretFile(c)), readPrivate(tokenFile(c)));
             GmailOAuth.send(access, MailMsg.build(email(c), to(c), subject, body));
             return null;
         } catch (GmailOAuth.AuthException e) {
+            lastReauth = e.reauth;
             return e.getMessage();
         } catch (Exception e) {
             return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
@@ -575,20 +581,28 @@ final class Mailer {
         for (JSONObject o : items) {
             String k = o.optString("k");
             if (k.isEmpty() || seen.has(k)) continue;
-            String ct = o.optString("ct");   // IG 資料庫來的：通知那邊 3 分鐘內已經有同一句就不重複
+            String ct = o.optString("ct");   // IG 資料庫來的：通知那邊 3 分鐘內已經有同一句就不重複（seen 裡的 ct 只有通知那邊會記）
+            boolean db = "db".equals(o.optString("src"));   // 每一列都是真的一則訊息，連說兩次「好」也是兩則
             if (!ct.isEmpty() && seen.has(ct) && Math.abs(o.optLong("t") - seen.optLong(ct)) < CONTENT_WINDOW) { seen.put(k, o.optLong("t")); continue; }
             // 同一則通知一直更新（充電 47%→52%、下載進度）：有百分比的、或數字以外都一樣的，3 小時內只記第一次
+            // 聊天訊息不套這條：「3點見」「5點見」是兩句話；聊天 App 自己的進度通知（「傳送中 40%」）還是只記第一次
             String text = o.optString("text");
+            boolean collapse = !db && (!Diag.chatApp(o.optString("pkg")) || text.matches("(?s)\\D{0,12}\\d+\\s*[%％]\\D{0,4}"));
             String u = "u|" + o.optString("app") + "|" + o.optString("title") + "|" + (text.matches("(?s).*\\d\\s*[%％].*") ? "%" : text.replaceAll("\\d+", "#"));
-            if (seen.has(u) && Math.abs(o.optLong("t") - seen.optLong(u)) < UPDATE_WINDOW) { seen.put(k, o.optLong("t")); continue; }
+            if (collapse && seen.has(u) && Math.abs(o.optLong("t") - seen.optLong(u)) < UPDATE_WINDOW) { seen.put(k, o.optLong("t")); continue; }
             boolean dup = false;
             for (JSONObject b : all) {
+                if (db) {
+                    if (k.equals(b.optString("k")) || !"db".equals(b.optString("src")) && !ct.isEmpty() && ct.equals(b.optString("ct"))
+                            && Math.abs(b.optLong("t") - o.optLong("t")) < CONTENT_WINDOW) { dup = true; break; }
+                    continue;
+                }
                 if (k.equals(b.optString("k"))
                         || (b.optString("app").equals(o.optString("app")) && b.optString("title").equals(o.optString("title"))
                             && b.optString("text").equals(o.optString("text")) && Math.abs(b.optLong("t") - o.optLong("t")) < SAME_WINDOW)) { dup = true; break; }
             }
             seen.put(k, o.optLong("t"));
-            if (!dup) { all.add(o); seen.put(u, o.optLong("t")); if (!ct.isEmpty()) seen.put(ct, o.optLong("t")); }
+            if (!dup) { all.add(o); if (collapse) seen.put(u, o.optLong("t")); if (!db && !ct.isEmpty()) seen.put(ct, o.optLong("t")); }
         }
         all.sort((a, b) -> Long.compare(a.optLong("t"), b.optLong("t")));
         JSONArray out = new JSONArray();
@@ -831,6 +845,7 @@ final class Mailer {
             ed.putString(P_ERR, err);
         }
         ed.apply();
+        if (err == null) SendAlert.clear(c); else SendAlert.failed(c, err, lastReauth);
         return err;
     }
 
@@ -848,11 +863,13 @@ final class Mailer {
     /** 有附件的寄信；沒附件就是一般純文字信。 */
     static String sendMail(Context c, String subject, String body, java.util.List<MailMsg.Att> atts) {
         if (atts == null || atts.isEmpty()) return sendMail(c, subject, body);
+        lastReauth = false;
         try {
             String access = GmailOAuth.accessToken(clientId(c), readPrivate(secretFile(c)), readPrivate(tokenFile(c)));
             GmailOAuth.send(access, MailMsg.build(email(c), to(c), subject, body, atts));
             return null;
         } catch (GmailOAuth.AuthException e) {
+            lastReauth = e.reauth;
             return e.getMessage();
         } catch (Exception e) {
             return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();

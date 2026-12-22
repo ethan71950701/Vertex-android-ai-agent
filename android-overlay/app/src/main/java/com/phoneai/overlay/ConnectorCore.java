@@ -48,12 +48,7 @@ final class ConnectorCore {
         running = true;
         lastError = "";
         if (ConnectorTunnel.auto(c) && ConnectorTunnel.downloaded(c)) {   // 按過「開公網」：連接器一開就自動帶起通道
-            Thread t = new Thread(() -> {
-                String err = ConnectorTunnel.start(c);
-                if (err != null) ConnectorTunnel.status = err;
-            }, "connector-tunnel-start");
-            t.setDaemon(true);
-            t.start();
+            ConnectorTunnel.startAsync(c);
         }
         return null;
     }
@@ -62,7 +57,7 @@ final class ConnectorCore {
     static synchronized void stop(Context ctx) {
         final Context app = ctx.getApplicationContext();
         running = false;
-        new Thread(() -> ConnectorTunnel.stop(app), "connector-tunnel-stop").start();   // 要用 root 收掉 cloudflared，不要卡主執行緒
+        ConnectorTunnel.stopAsync(app);   // 要用 root 收掉 cloudflared，不要卡主執行緒
         if (server != null) server.stop();
         server = null;
     }

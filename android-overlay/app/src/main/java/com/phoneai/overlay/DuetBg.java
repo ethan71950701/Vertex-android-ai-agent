@@ -31,6 +31,7 @@ final class DuetBg {
         final Set<String> before;
         final String text;
         boolean ocr;   // 背景螢幕：看截圖讀字（無障礙讀不到 Compose 畫面）
+        boolean maybe; // 按了送出、但看不出有沒有送出去：不能改用別的方式再送一次，會重複
         boolean front; // 你正開著 Claude Duet：只把字放進去，送出留給你按
         Sent(boolean ok, String note, Set<String> before, String text) { this.ok = ok; this.note = note; this.before = before; this.text = text; }
     }
@@ -40,6 +41,7 @@ final class DuetBg {
         return Root.available() && !BgDisplay.active && !AgentLoop.busy() && display < 0;
     }
 
+    private static volatile boolean held;     // 這次佔住了 AgentLoop 的門，finish() 要放開
     static volatile int display = -1;         // 這次在哪個螢幕上操作 Claude Duet（0 = 主螢幕）；-1 = 沒在用
     static volatile boolean reading;          // 正在畫面上等 Claude 的回覆（通知那邊就不用再轉）
     static final String SHARE_LABEL = "(?s).*(從其他應用程式分享|从其他应用程序分享|從其他應用程式|Shared from|Share from).*";
@@ -51,6 +53,9 @@ final class DuetBg {
      * 成功或失敗後呼叫端都要呼叫 finish() 收掉背景螢幕。回覆由主聊天室的 Claude 用連接器的 send_to_watch 傳回手錶。
      */
     static Sent send(Context c, String text) {
+        if (!AgentLoop.holdForWatch()) return new Sent(false, L.t("手機正在做別的自動操作"), null, text);
+        held = true;   // 從這裡到 finish()，別的任務和遠端操作都進不來
+        if (BgDisplay.active) return new Sent(false, L.t("背景螢幕正在用"), null, text);   // 佔住門之前剛好有人開了（或上一個任務還留著）
         String comp = shareComponent();
         if (comp == null) return new Sent(false, L.t("Claude Duet 不接受分享文字"), null, text);
         boolean front = userIsInDuet(c);
@@ -146,6 +151,7 @@ final class DuetBg {
         int[] p = DuetOcr.sendPoint(c, b);
         DuetOcr.tap(vd, p);
 
+        SendCheck check = new SendCheck(card, keyBefore);
         boolean confirmed = false;
         List<DuetOcr.Line> after = lines;
         android.graphics.Bitmap ab = b;
@@ -155,13 +161,17 @@ final class DuetBg {
             if (nb == null) continue;
             ab = nb;
             after = DuetOcr.read(nb);
-            boolean cardGone = !anyMatches(DuetOcr.texts(after), SHARE_LABEL);
-            int kb = DuetOcr.keyBottom(after, text);
-            confirmed = card ? cardGone : (kb >= 0 && kb != keyBefore);
+            confirmed = check.feed(after.size(), anyMatches(DuetOcr.texts(after), SHARE_LABEL), DuetOcr.keyBottom(after, text));
         }
         if (!confirmed) {
-            DuetOcr.dump(ab, after, "ocr-not-confirmed card=" + card, p);
+            boolean notSent = check.result() == SendCheck.Result.NOT_SENT;
+            DuetOcr.dump(ab, after, "ocr-not-confirmed card=" + card + " result=" + check.result(), p);
             finish();
+            if (!notSent) {
+                Sent m = new Sent(false, L.t("可能已經送出，但看不出來，所以沒有再送一次。請到 Claude Duet 看一下。"), null, text);
+                m.maybe = true;
+                return m;
+            }
             return new Sent(false, L.t("按了送出鍵，但看不出有送出去（截圖存在「下載/vertex_duet_shot.png」）"), null, text);
         }
         reading = true;
@@ -263,6 +273,33 @@ final class DuetBg {
 
     /** 收尾：用的是背景螢幕就收掉（上面的 Claude Duet 一起消失）；主螢幕的不動。 */
     static volatile boolean woke;   // 這次是我們把睡著的手機叫醒的：做完要讓它睡回去
+    private static volatile boolean wokeLocked;    // 叫醒時手機是鎖著的
+    private static volatile String wokeApp;        // 叫醒時主螢幕最前面的 App
+    private static final String PANEL_OFF = "panel_off";   // 主螢幕面板是我們關掉的：程序中途被殺掉的話，下次啟動要開回來
+
+    /** 做完要不要讓手機睡回去：使用者在這段時間開始用手機了（解了鎖、換了 App，或自己按過電源鍵）就不要。 */
+    static boolean shouldSleep(boolean interactive, boolean wasLocked, boolean nowLocked, String appBefore, String appNow) {
+        if (!interactive) return false;   // 已經睡了
+        if (wasLocked) return nowLocked;
+        return nowLocked || appBefore == null || appNow == null || appBefore.equals(appNow);
+    }
+
+    private static boolean locked(Context c) {
+        android.app.KeyguardManager km = c.getSystemService(android.app.KeyguardManager.class);
+        return km != null && km.isKeyguardLocked();
+    }
+
+    /** App 啟動時：上次叫醒手機、關了面板之後程序就被殺掉的話，把面板開回來，不然螢幕會一直是黑的。 */
+    static void recoverPanel(Context c) {
+        if (!WatchRelay.prefs(c).getBoolean(PANEL_OFF, false)) return;
+        new Thread(() -> panelOn(c), "duet-panel").start();
+    }
+
+    private static void panelOn(Context c) {
+        String out = Maintenance.suRun("cmd display power-on 0");
+        if (out == null || !out.startsWith("ERR:")) WatchRelay.prefs(c).edit().remove(PANEL_OFF).commit();
+        else CrashLog.w("DuetBg", "panel on failed: " + out.trim());
+    }
 
     /**
      * 手機螢幕關著（手機睡著）時，就算背景螢幕自己還開著，系統也不會讓上面的 App 重畫，分享卡片出不來、也點不到。
@@ -276,6 +313,9 @@ final class DuetBg {
             android.os.PowerManager pm = (android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE);
             if (pm == null || pm.isInteractive()) return;
         } catch (Throwable t) { return; }
+        wokeLocked = locked(c);
+        wokeApp = RippleAccessibilityService.foregroundPackage();
+        WatchRelay.prefs(c).edit().putBoolean(PANEL_OFF, true).commit();   // 先記下來再關
         String out = Maintenance.suRun("input keyevent KEYCODE_WAKEUP; cmd display power-off 0 2>&1");
         woke = true;
         CrashLog.w("DuetBg", "screen off (bg display " + vd + (displayOn(vd) ? " on" : " off") + "): woke phone, panel off: "
@@ -295,12 +335,17 @@ final class DuetBg {
         if (woke) {
             woke = false;
             // 先把面板設回正常再讓手機睡回去，不然你下次按電源鍵可能是黑的
-            Maintenance.suRun("cmd display power-on 0; input keyevent KEYCODE_SLEEP");
+            Context c = App.ctx;
+            android.os.PowerManager pm = c.getSystemService(android.os.PowerManager.class);
+            boolean sleep = shouldSleep(pm == null || pm.isInteractive(), wokeLocked, locked(c), wokeApp, RippleAccessibilityService.foregroundPackage());
+            panelOn(c);
+            if (sleep) Maintenance.suRun("input keyevent KEYCODE_SLEEP");
         }
         int d = display;
         display = -1;
         // 連接器（遠端）正在用的背景螢幕不收，不然它接下來的點擊會落到你的主畫面上
         if (d > 0 && !BgDisplay.remote) try { BgDisplay.stop(); } catch (Throwable ignored) { }
+        if (held) { held = false; AgentLoop.releaseWatch(); }   // 最後才放開：背景螢幕收掉之後，別的任務才能開始
     }
 
     // ---------- 讀畫面 ----------

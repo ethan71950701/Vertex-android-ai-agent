@@ -2164,5 +2164,15 @@ final class LEn {
         m.put("填入範例", "Use sample");
         m.put("還沒填課表：到設定的「手錶課表磚塊」填好再存", "No timetable yet: fill it in under \"Watch timetable tile\" in Settings and save");
         m.put("課表格式不對：", "The timetable format is wrong: ");
+        m.put("「%s」想遠端操作這支手機（%s），但 Vertex 現在讀不到畫面上的內容（無障礙沒開，或這個 App 不給讀），沒辦法判斷是不是銀行、付款或傳送。要允許嗎？", "\"%s\" wants to control this phone (%s), but Vertex can't read what's on the screen right now (accessibility is off, or this app blocks it), so it can't tell whether this is a bank, payment or send action. Allow it?");
+        m.put("手錶傳話正在用背景螢幕，等一下再說一次。", "The watch relay is using the background screen. Try again in a moment.");
+        m.put("手機正在做別的自動操作", "The phone is busy with another automated task");
+        m.put("背景螢幕正在用", "The background screen is in use");
+        m.put("可能已經送出，但看不出來，所以沒有再送一次。請到 Claude Duet 看一下。", "It may have been sent, but that couldn't be confirmed, so it wasn't sent again. Please check Claude Duet.");
+        m.put("%d 秒後自動再開一次", "Reopening automatically in %d seconds");
+        m.put("通道斷了", "The tunnel dropped");
+        m.put("通道重新開好了，但網址換了：要到 Claude 的自訂連接器更新網址（ngrok 固定網址不會換）", "The tunnel is back, but its URL changed: update the URL in Claude's custom connector (an ngrok fixed URL doesn't change)");
+        m.put("Claude 連接器的公網網址換了", "The Claude connector's public URL changed");
+        m.put("通道斷線後重新開好，舊網址不能用了。請到「設定 → 執行任務時」按「複製網址」，貼到 Claude 的自訂連接器。", "The tunnel dropped and was reopened, so the old URL no longer works. Copy the new URL in the connector settings and paste it into Claude's custom connector.");
     }
 }

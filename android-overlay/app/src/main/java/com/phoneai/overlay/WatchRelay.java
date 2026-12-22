@@ -65,69 +65,80 @@ public class WatchRelay extends WearableListenerService {
             // 前面加 ⌚：主聊天室的 Claude 看到就知道這句是從手錶來的，會用連接器的 send_to_watch 把回覆傳回手錶
             String msg = text.isEmpty() ? text : WATCH_MARK + text;
             String r;
+            int kind;   // 送出結果的種類，明講給手錶（不讓手錶從文字猜）
             DuetBg.Sent bg = null;
             try {
+                // 送出前就記下時間：Claude 回得快時，回覆的通知可能比「送出成功」的確認還早到
+                if (!text.isEmpty()) prefs(c).edit().putLong("last_ask", System.currentTimeMillis()).putString("last_ask_text", msg).apply();
                 if (!text.isEmpty() && c.getPackageManager().getLaunchIntentForPackage(DUET) != null && DuetBg.usable(c)) {
                     // 主要做法：背景螢幕＋分享＋按送出（你的畫面不動）。回覆不再讀畫面，由 Claude 透過連接器傳回來
-                    send(c, node, ACK, L.t("收到，正在背景送進 Claude Duet…"));
+                    send(c, node, ACK, AckKind.encode(AckKind.PROGRESS, L.t("收到，正在背景送進 Claude Duet…")));
                     bg = DuetBg.send(c, msg);
                     DuetBg.finish();
                 }
                 if (bg != null && bg.ok) {
-                    prefs(c).edit().putLong("last_ask", System.currentTimeMillis()).putString("last_ask_text", msg).apply();
+                    kind = bg.front ? AckKind.INFO : AckKind.OK;
                     r = bg.note + (bg.front ? "" : L.t("Claude 回覆後會直接傳到手錶。"));
+                } else if (bg != null && bg.maybe) {   // 可能送了：再用通知送一次會重複，還可能送到別的對話
+                    kind = AckKind.INFO;
+                    r = bg.note;
                 } else {
-                    r = deliver(c, msg);
+                    Delivered d = deliver(c, msg);
+                    kind = d.ok ? AckKind.OK : AckKind.FAIL;
+                    r = d.note;
                     if (bg != null) r = L.t("背景送出沒成功（") + bg.note + L.t("），改用其他方式：") + r;
                 }
-            } catch (Throwable t) { r = L.t("送出時出錯：") + t; CrashLog.w("WatchRelay", t); DuetBg.finish(); }
-            send(c, node, ACK, r);
+            } catch (Throwable t) { kind = AckKind.FAIL; r = L.t("送出時出錯：") + t; CrashLog.w("WatchRelay", t); DuetBg.finish(); }
+            send(c, node, ACK, AckKind.encode(kind, r));
         });
     }
 
     static final String WATCH_MARK = "\u231A ";
-    /** 連接器的 send_to_watch 最後一次傳到手錶的時間。 */
-    static volatile long lastToolReply;
-    /** 最後一次把 ⌚ 開頭的 Claude Duet 通知轉到手錶的時間：這次問題已經轉過，連接器的 send_to_watch 就不再重複送。 */
-    static volatile long lastNotifForward;
+    /** 連接器的 send_to_watch、⌚ 通知最後一次傳到手錶的時間（只給 read_logs 看）。 */
+    static volatile long lastToolReply, lastNotifForward;
+    /** 已經傳到手錶的回覆（通知轉的和連接器送的都記）。 */
+    private static final WatchDedup dedup = new WatchDedup();
+    private static final Map<String, String> pendingText = new HashMap<>();   // 正在等 2 秒的通知內容；跟 pending 一起用同一把鎖
 
-    /** 這次手錶問的問題，Claude 的 ⌚ 回覆已經從通知轉過去了（或正在等 2 秒轉過去）。 */
-    static boolean alreadyForwarded(Context c) {
-        long last = prefs(c).getLong("last_ask", 0);
-        if (lastNotifForward > last) return true;
-        synchronized (pending) { return !pending.isEmpty() && System.currentTimeMillis() - last < FORWARD_MS; }
+    /** 這次問題之後，同樣的內容已經傳到手錶了（或通知正在等 2 秒就要轉）。內容不同就不算，例如先回「我查一下」、後面才是答案。 */
+    static boolean alreadyForwarded(Context c, String text) {
+        if (dedup.seen(text, prefs(c).getLong("last_ask", 0))) return true;
+        synchronized (pending) { for (String p : pendingText.values()) if (WatchDedup.covers(p, text)) return true; }
+        return false;
     }
 
-    /** 連接器的 send_to_watch：傳到所有連著的手錶。回傳送到幾支手錶；連不上回 -1；⌚ 回覆已經從通知轉過去回 -2。只在背景執行緒呼叫。 */
+    /** 連接器的 send_to_watch：傳到所有連著的手錶。回傳送到幾支手錶；連不上回 -1；同樣的內容已經從通知轉過去回 -2。只在背景執行緒呼叫。 */
     static int toWatch(Context c, String text) {
-        if (alreadyForwarded(c)) return -2;
+        if (alreadyForwarded(c, text)) return -2;
         String msg = text.length() > MAX_REPLY ? text.substring(0, MAX_REPLY) + "…" : text;
-        lastToolReply = System.currentTimeMillis();
+        dedup.add(text, System.currentTimeMillis());   // 先記再送：這段時間到的通知才知道不用再轉
+        int n = 0;
         try {
             List<Node> nodes = Tasks.await(Wearable.getNodeClient(c).getConnectedNodes(), 10, TimeUnit.SECONDS);
-            int n = 0;
-            for (Node nd : nodes) {
-                try {
-                    Tasks.await(Wearable.getMessageClient(c).sendMessage(nd.getId(), REPLY, msg.getBytes(StandardCharsets.UTF_8)), 10, TimeUnit.SECONDS);
-                    n++;
-                } catch (Exception e) { CrashLog.w("WatchRelay", e); }
-            }
-            return n;
-        } catch (Exception e) { CrashLog.w("WatchRelay", e); return -1; }
+            for (Node nd : nodes) if (send(c, nd.getId(), REPLY, msg)) n++;
+        } catch (Exception e) { CrashLog.w("WatchRelay", e); n = -1; }
+        if (n <= 0) dedup.remove(text); else lastToolReply = System.currentTimeMillis();
+        return n;
+    }
+
+    /** deliver 的結果：有沒有送出去，和給手錶看的說明。 */
+    static final class Delivered {
+        final boolean ok;
+        final String note;
+        Delivered(boolean ok, String note) { this.ok = ok; this.note = note; }
     }
 
     /** 把文字送進 Claude Duet，回傳給手錶看的結果說明。只在背景執行緒呼叫。 */
-    static String deliver(Context c, String text) {
-        if (text.isEmpty()) return L.t("沒有收到文字。");
-        if (c.getPackageManager().getLaunchIntentForPackage(DUET) == null) return L.t("這支手機沒有裝 Claude Duet。");
-        prefs(c).edit().putLong("last_ask", System.currentTimeMillis()).putString("last_ask_text", text).apply();
+    static Delivered deliver(Context c, String text) {
+        if (text.isEmpty()) return new Delivered(false, L.t("沒有收到文字。"));
+        if (c.getPackageManager().getLaunchIntentForPackage(DUET) == null) return new Delivered(false, L.t("這支手機沒有裝 Claude Duet。"));
 
         String viaNotif = replyByNotification(c, text);
-        if (viaNotif != null) return viaNotif;
+        if (viaNotif != null) return new Delivered(true, viaNotif);
 
         // 以前這裡會把 Claude Duet 叫到主螢幕前面打字送出：會搶你的畫面，而且 Claude Duet 的輸入框讀不到，拿掉了
-        if (RippleAccessibilityService.instance == null) return L.t("Claude Duet 現在沒有可以回覆的通知，而 Vertex 的無障礙服務沒開，所以送不出去。");
-        return L.t("沒送出：Claude Duet 現在沒有可以回覆的通知。");
+        if (RippleAccessibilityService.instance == null) return new Delivered(false, L.t("Claude Duet 現在沒有可以回覆的通知，而 Vertex 的無障礙服務沒開，所以送不出去。"));
+        return new Delivered(false, L.t("沒送出：Claude Duet 現在沒有可以回覆的通知。"));
     }
 
     /** 用 Claude Duet 最新一則有「回覆」按鈕的通知送出；沒有這種通知回 null。 */
@@ -213,15 +224,18 @@ public class WatchRelay extends WearableListenerService {
             // 同一則通知可能一直更新（回覆還在寫）：等 2 秒沒有再變才送，送過一樣的就不送
             ScheduledFuture<?> f = pending.remove(key);
             if (f != null) f.cancel(false);
+            pendingText.put(key, msg);
             pending.put(key, exec.schedule(() -> {
                 synchronized (pending) {
                     pending.remove(key);
+                    pendingText.remove(key);
                     if (msg.equals(lastSent.get(key))) return;
                     lastSent.put(key, msg);
                     if (lastSent.size() > 50) lastSent.clear();
+                    if (dedup.seen(msg, prefs(app).getLong("last_ask", 0))) return;   // 連接器的 send_to_watch 已經送過同樣的內容
+                    dedup.add(msg, System.currentTimeMillis());
                 }
-                lastNotifForward = System.currentTimeMillis();
-                broadcast(app, REPLY, msg);
+                if (broadcast(app, REPLY, msg)) lastNotifForward = System.currentTimeMillis(); else dedup.remove(msg);
             }, FORWARD_WAIT_S, TimeUnit.SECONDS));
         }
     }
@@ -249,17 +263,21 @@ public class WatchRelay extends WearableListenerService {
         return t == null ? "" : t.toString().trim();
     }
 
-    static void broadcast(Context c, String path, String msg) {
+    /** 傳給所有連著的手錶；至少有一支送到回 true。 */
+    static boolean broadcast(Context c, String path, String msg) {
+        boolean any = false;
         try {
             List<Node> nodes = Tasks.await(Wearable.getNodeClient(c).getConnectedNodes(), 10, TimeUnit.SECONDS);
-            for (Node n : nodes) send(c, n.getId(), path, msg);
+            for (Node n : nodes) any |= send(c, n.getId(), path, msg);
         } catch (Exception e) { CrashLog.w("WatchRelay", e); }
+        return any;
     }
 
-    static void send(Context c, String node, String path, String msg) {
+    static boolean send(Context c, String node, String path, String msg) {
         try {
             Tasks.await(Wearable.getMessageClient(c).sendMessage(node, path, msg.getBytes(StandardCharsets.UTF_8)), 10, TimeUnit.SECONDS);
-        } catch (Exception e) { CrashLog.w("WatchRelay", e); }
+            return true;
+        } catch (Exception e) { CrashLog.w("WatchRelay", e); return false; }
     }
 
     private static void sleep(long ms) { try { Thread.sleep(ms); } catch (InterruptedException ignored) { } }

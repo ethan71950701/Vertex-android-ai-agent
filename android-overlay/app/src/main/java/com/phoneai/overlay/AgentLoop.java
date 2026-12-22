@@ -185,7 +185,10 @@ final class AgentLoop {
 
     /** macroTask：路由認為這句話是某個記住的任務的另一種說法（沒有就 null）。一次只跑一個：助理面板與首頁輸入同時送出時，後來的會被擋下，不會互相蓋掉狀態與搶畫面。 */
     static String run(Context c, String task, Ui ui, String preOpen, String macroTask) {
-        if (!GATE.tryEnter()) {
+        boolean entered = GATE.tryEnter();
+        for (int i = 0; !entered && watchHold && i < 450; i++) { sleep(200); entered = GATE.tryEnter(); }   // 手錶傳話正在用背景螢幕：一下就好，等它做完（最多 90 秒），不用問要不要停掉
+        if (!entered) {
+            if (watchHold) return L.t("手錶傳話正在用背景螢幕，等一下再說一次。");
             // 上一個操作還沒結束（通知可能已經不見了、或它卡住了）：講清楚狀況，讓使用者選擇要不要停掉它，不要只回一句「正在進行」就沒辦法了
             long now = System.currentTimeMillis();
             boolean stop = ui != null && ui.confirm(RunStatus.askStop(now, runStartedAt, lastBeatAt, lastStep));
@@ -211,6 +214,22 @@ final class AgentLoop {
         }
     }
 
+    private static volatile boolean watchHold;
+
+    /**
+     * 手錶傳話（DuetBg）要用背景螢幕時先佔住同一道門：背景螢幕開著的時候，所有操作指令都會被改到那個螢幕上，
+     * 這時開始別的任務會操作到 Claude Duet。佔不到（正在做別的操作）回 false；用完一定要 releaseWatch。
+     */
+    static boolean holdForWatch() {
+        if (!GATE.tryEnter()) return false;
+        watchHold = true;
+        return true;
+    }
+
+    static void releaseWatch() { watchHold = false; GATE.exit(); }
+
+    static boolean heldByWatch() { return watchHold; }
+
     /** 有自動操作（或遠端的單一動作）正在進行。 */
     static boolean busy() { return GATE.busy(); }
 
@@ -221,10 +240,15 @@ final class AgentLoop {
     static String executeRemote(Context c, JSONObject a) {
         if (!GATE.tryEnter()) return null;
         try {
+            BgDisplay.keepRemote();   // 先延長再檢查：確認框可能讓使用者想了快兩分鐘，剛好碰上背景螢幕到時間要收
+            String kind = a.optString("action");
+            if ("open".equals(kind) || "close_background".equals(kind)) BgDisplay.remoteLost = false;
+            else if (BgDisplay.remoteLost) return "做不到：背景螢幕剛才已經關掉，這個動作沒有做（不然會落在使用者的主畫面）。請重新 open_app";
             if (!BgDisplay.remote) BgDisplay.stopIfLingering();   // 上一個任務留著的背景螢幕先收掉；連接器自己開的背景螢幕留著，動作都做在上面
             if ("close_background".equals(a.optString("action"))) {
                 if (!BgDisplay.active || !BgDisplay.remote) return "背景螢幕本來就沒開";
                 BgDisplay.stop();
+                BgDisplay.remoteLost = false;   // 遠端自己關的，它知道
                 return "已關掉背景螢幕";
             }
             if (a.optBoolean("background") && !(BgDisplay.active && BgDisplay.remote)) {   // 預覽小窗：開一個背景螢幕，App 開在上面，使用者看小窗、主螢幕照常用

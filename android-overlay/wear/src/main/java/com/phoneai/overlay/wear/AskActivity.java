@@ -230,16 +230,6 @@ public class AskActivity extends Activity {
         setContentView(root);
     }
 
-    /** 手機回報的送出結果分成幾種：送出中、送到了、要你自己按、失敗。失敗和要你按的才顯示文字。 */
-    static final int ACK_PROGRESS = 0, ACK_OK = 1, ACK_INFO = 2, ACK_FAIL = 3;
-
-    static int ackKind(String t) {
-        if (t.matches("(?s).*(沒送出|沒成功|出錯|找不到|無法|失敗|沒有收到|沒有裝|沒開|不接受|看不出|截不到|Failed|failed|Could not|couldn't).*")) return ACK_FAIL;
-        if (t.contains("按送出")) return ACK_INFO;
-        if (t.contains("正在") || t.endsWith("…")) return ACK_PROGRESS;
-        return ACK_OK;
-    }
-
     private void render(boolean toBottom) {
         updateAwake();
         list.removeAllViews();
@@ -284,11 +274,11 @@ public class AskActivity extends Activity {
                 }
                 continue;
             } else if ("ack".equals(k)) {
-                int kind = ackKind(t);
-                if (kind == ACK_PROGRESS || kind == ACK_OK) continue;   // 正常的狀態只用泡泡下的小記號表示
+                int kind = AckKind.of(t);
+                if (kind == AckKind.PROGRESS || kind == AckKind.OK) continue;   // 正常的狀態只用泡泡下的小記號表示
                 // 失敗或要你自己按：才顯示文字
-                tv.setText((kind == ACK_FAIL ? "⚠ " : "ⓘ ") + t);
-                tv.setTextColor(kind == ACK_FAIL ? 0xFFE8A08A : MUTED);
+                tv.setText((kind == AckKind.FAIL ? "⚠ " : "ⓘ ") + AckKind.text(t));
+                tv.setTextColor(kind == AckKind.FAIL ? 0xFFE8A08A : MUTED);
                 tv.setTextSize(11);
                 lp.width = LinearLayout.LayoutParams.MATCH_PARENT;
                 tv.setGravity(Gravity.CENTER);
@@ -413,10 +403,10 @@ public class AskActivity extends Activity {
             if (o == null) continue;
             String k = o.optString("k");
             if ("me".equals(k) || "claude".equals(k)) return null;   // 已經回了，或你又講了下一句
-            if ("ack".equals(k)) state = ackKind(o.optString("t"));
+            if ("ack".equals(k)) state = AckKind.of(o.optString("t"));
         }
-        if (state == ACK_PROGRESS) return "送出中…";
-        if (state == ACK_OK) return "✓ 已送出";
+        if (state == AckKind.PROGRESS) return "送出中…";
+        if (state == AckKind.OK) return "✓ 已送出";
         return null;   // 還沒回報（狀態列會顯示），或失敗／要你按（下面有文字）
     }
 
@@ -519,7 +509,7 @@ public class AskActivity extends Activity {
                 List<Node> nodes = Tasks.await(Wearable.getNodeClient(app).getConnectedNodes(), 10, TimeUnit.SECONDS);
                 if (nodes.isEmpty()) {
                     setStatus(null);
-                    Store.add(app, "ack", "連不到手機：確認手機藍牙有開、Galaxy Wearable 有連上手錶。");
+                    Store.add(app, "ack", AckKind.encode(AckKind.FAIL, "連不到手機：確認手機藍牙有開、Galaxy Wearable 有連上手錶。"));
                     return;
                 }
                 Node target = nodes.get(0);
@@ -531,7 +521,7 @@ public class AskActivity extends Activity {
                 main.postDelayed(() -> checkAck(mine), ACK_TIMEOUT_MS);
             } catch (Exception e) {
                 setStatus(null);
-                Store.add(app, "ack", "傳不到手機：" + e.getMessage());
+                Store.add(app, "ack", AckKind.encode(AckKind.FAIL, "傳不到手機：" + e.getMessage()));
             }
         }).start();
     }
@@ -544,6 +534,6 @@ public class AskActivity extends Activity {
             if (o != null && !"me".equals(o.optString("k")) && o.optLong("at") >= mine) { setStatus(null); return; }
         }
         setStatus(null);
-        Store.add(this, "ack", "手機沒有回應：確認手機上的 Vertex 是有「手錶傳話」的新版本。");
+        Store.add(this, "ack", AckKind.encode(AckKind.FAIL, "手機沒有回應：確認手機上的 Vertex 是有「手錶傳話」的新版本。"));
     }
 }
