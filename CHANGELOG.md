@@ -5,6 +5,8 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+## 1.0.2000
+
 - 讓 Claude 或電腦遠端操作手機更安全：背景螢幕自己關掉後，下一個點擊或打字會被擋下來，不會落在你的主畫面；讀不到畫面內容、認不出是不是銀行或付款時，會先問你｜Safer remote control by Claude or a PC: after the background screen closes by itself, the next tap or typing is blocked instead of landing on your main screen; and if Vertex can't read the screen to tell whether it's a bank or payment, it asks you first
 - Claude 連接器的公網通道：關掉馬上再開不會失敗，中途斷掉會自己再開；網址換了會跳通知｜Claude connector public tunnel: turning it off and on quickly no longer fails, it reopens by itself if it drops, and you get a notification if its URL changed
 - Claude 連接器新增 read_logs：連線的 AI 可以用固定的預設查 Vertex 自己的日誌（總覽、logcat、系統紀錄裡跟 Vertex 有關的行、當機、錯誤紀錄、連接器、生命週期、最近任務），不能下任意指令；金鑰會被遮住，最多 2 萬字｜The Claude connector adds read_logs: the connected AI can read Vertex's own logs through fixed presets (overview, logcat, system lines about Vertex, crashes, error log, connector, lifecycle, recent tasks), with no free-form commands; keys are hidden and output is capped at 20,000 characters
