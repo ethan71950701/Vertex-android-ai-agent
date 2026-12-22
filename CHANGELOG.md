@@ -5,6 +5,8 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+## 1.0.2002
+
 - 不再附「Vertex 通知信」（VertexMailer.apk）：已經裝好的還能用，不會再更新｜"Vertex Notification Mailer" (VertexMailer.apk) is no longer included; an installed copy keeps working but won't get updates
 
 ## 1.0.2000
