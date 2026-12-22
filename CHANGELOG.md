@@ -5,6 +5,8 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+- 不再附「Vertex 通知信」（VertexMailer.apk）：已經裝好的還能用，不會再更新｜"Vertex Notification Mailer" (VertexMailer.apk) is no longer included; an installed copy keeps working but won't get updates
+
 ## 1.0.2000
 
 - 讓 Claude 或電腦遠端操作手機更安全：背景螢幕自己關掉後，下一個點擊或打字會被擋下來，不會落在你的主畫面；讀不到畫面內容、認不出是不是銀行或付款時，會先問你｜Safer remote control by Claude or a PC: after the background screen closes by itself, the next tap or typing is blocked instead of landing on your main screen; and if Vertex can't read the screen to tell whether it's a bank or payment, it asks you first
