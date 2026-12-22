@@ -27,7 +27,8 @@ HARNESS = os.path.join(HERE, "java")
 # 手機版 Transfer*.java 直接用到的純 Java 類別（沒有 Android 相依），一起編譯
 JAVA_FILES = ("TransferCrypto.java", "TransferServer.java", "TransferClient.java", "TransferDiscovery.java",
               "Checksum.java", "Resume.java", "SpaceCheck.java", "PendingStore.java", "FcmFiles.java", "Doorbell.java",
-              "FolderTransfer.java", "BrowseLoader.java", "McpServerCore.java")
+              "FolderTransfer.java", "BrowseLoader.java", "McpServerCore.java",
+              "ConnectorLogArgs.java")
 JSON_VER = "20231013"   # 跟 android-overlay/app/build.gradle 的 testImplementation 同一版
 JSON_SHA256 = "0f18192df289114e17aa1a0d0a7f8372cc9f5c7e4f7e39adcf8906fe714fa7d3"
 JSON_URL = f"https://repo1.maven.org/maven2/org/json/json/{JSON_VER}/json-{JSON_VER}.jar"

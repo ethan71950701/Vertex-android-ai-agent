@@ -14,21 +14,21 @@ import org.junit.Test;
 
 public class ConnectorLogsTest {
     @Test public void onlyKnownPresetsPass() throws Exception {
-        assertNull(ConnectorLogs.checkArgs(new JSONObject().put("preset", "logcat")));
-        assertNull(ConnectorLogs.checkArgs(new JSONObject().put("preset", "tasks").put("lines", 2).put("filter", "tap")));
-        assertNotNull(ConnectorLogs.checkArgs(new JSONObject()));
-        assertNotNull(ConnectorLogs.checkArgs(new JSONObject().put("preset", "logcat; rm -rf /")));
-        assertNotNull(ConnectorLogs.checkArgs(new JSONObject().put("preset", 3)));
-        assertNotNull(ConnectorLogs.checkArgs(new JSONObject().put("preset", "logcat").put("lines", "all")));
-        assertNotNull(ConnectorLogs.checkArgs(new JSONObject().put("preset", "logcat").put("filter", new String(new char[101]).replace('\0', 'a'))));
+        assertNull(ConnectorLogArgs.checkArgs(new JSONObject().put("preset", "logcat")));
+        assertNull(ConnectorLogArgs.checkArgs(new JSONObject().put("preset", "tasks").put("lines", 2).put("filter", "tap")));
+        assertNotNull(ConnectorLogArgs.checkArgs(new JSONObject()));
+        assertNotNull(ConnectorLogArgs.checkArgs(new JSONObject().put("preset", "logcat; rm -rf /")));
+        assertNotNull(ConnectorLogArgs.checkArgs(new JSONObject().put("preset", 3)));
+        assertNotNull(ConnectorLogArgs.checkArgs(new JSONObject().put("preset", "logcat").put("lines", "all")));
+        assertNotNull(ConnectorLogArgs.checkArgs(new JSONObject().put("preset", "logcat").put("filter", new String(new char[101]).replace('\0', 'a'))));
     }
 
     @Test public void lineCountsAreClamped() throws Exception {
-        assertEquals(100, ConnectorLogs.lines(new JSONObject(), "logcat"));
-        assertEquals(500, ConnectorLogs.lines(new JSONObject().put("lines", 99999), "logcat"));
-        assertEquals(10, ConnectorLogs.lines(new JSONObject().put("lines", -5), "errors"));
-        assertEquals(3, ConnectorLogs.lines(new JSONObject(), "tasks"));
-        assertEquals(10, ConnectorLogs.lines(new JSONObject().put("lines", 50), "tasks"));
+        assertEquals(100, ConnectorLogArgs.lines(new JSONObject(), "logcat"));
+        assertEquals(500, ConnectorLogArgs.lines(new JSONObject().put("lines", 99999), "logcat"));
+        assertEquals(10, ConnectorLogArgs.lines(new JSONObject().put("lines", -5), "errors"));
+        assertEquals(3, ConnectorLogArgs.lines(new JSONObject(), "tasks"));
+        assertEquals(10, ConnectorLogArgs.lines(new JSONObject().put("lines", 50), "tasks"));
     }
 
     @Test public void filterAndTail() {
@@ -84,7 +84,7 @@ public class ConnectorLogsTest {
         for (int i = 0; i < t.length(); i++) if ("read_logs".equals(t.getJSONObject(i).getString("name"))) logs = t.getJSONObject(i);
         assertNotNull(logs);
         assertTrue(logs.getJSONObject("annotations").getBoolean("readOnlyHint"));
-        assertEquals(ConnectorLogs.PRESETS.length, logs.getJSONObject("inputSchema").getJSONObject("properties").getJSONObject("preset").getJSONArray("enum").length());
+        assertEquals(ConnectorLogArgs.PRESETS.length, logs.getJSONObject("inputSchema").getJSONObject("properties").getJSONObject("preset").getJSONArray("enum").length());
         assertEquals("preset", logs.getJSONObject("inputSchema").getJSONArray("required").getString(0));
         assertNotNull(McpServerCore.checkArgs("read_logs", new JSONObject().put("preset", "shell")));
     }

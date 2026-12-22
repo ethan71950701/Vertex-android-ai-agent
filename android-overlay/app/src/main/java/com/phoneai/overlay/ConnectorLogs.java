@@ -15,47 +15,14 @@ import java.util.Locale;
  * 連接器的 read_logs：讓連線的 AI 只用「預設好的」查日誌指令看 Vertex 自己的紀錄，不能下任意 shell 指令。
  * 每個預設對應固定的讀法（讀 App 自己的紀錄檔、或固定參數的 logcat）；呼叫端只能選預設、行數與一段純文字篩選（在 Java 裡比對，不進 shell）。
  * 範圍只到 Vertex 自己：一般 logcat 不用 root，本來就只看得到自己的輸出；system 預設用 root 讀系統紀錄，但只留提到 Vertex 的行。
+ * 預設清單與參數檢查在 {@link ConnectorLogArgs}（純 Java）。
  * 輸出一律遮蔽看起來像金鑰的字串、最多 MAX_CHARS 字（太長留最新的）。
  */
 final class ConnectorLogs {
     private ConnectorLogs() { }
 
     static final String PKG = "com.phoneai.overlay";
-    static final String[] PRESETS = {"overview", "logcat", "system", "crash", "errors", "connector", "watch", "lifecycle", "tasks"};
-    static final int MAX_CHARS = 20_000, MIN_LINES = 10, MAX_LINES = 500, DEFAULT_LINES = 100, MAX_TASKS = 10, DEFAULT_TASKS = 3, MAX_FILTER = 100;
-
-    /** 給 MCP 工具說明用：每個預設一行。 */
-    static final String HELP =
-            "overview = app version, device, run mode, root, accessibility, notification access, connector/tunnel and watch-relay status (no lines); "
-            + "logcat = Vertex's own logcat (only its own process); "
-            + "system = system log lines that mention Vertex (process killed, ANR, permission denials; needs root); "
-            + "crash = the system crash buffer for Vertex; "
-            + "errors = Vertex's own error log (crashes and caught errors); "
-            + "connector = connector and tunnel status plus the recent connector / remote-control / transfer activity log; "
-            + "watch = watch relay status plus its errors and logcat lines; "
-            + "lifecycle = recent app lifecycle events (left/returned, memory trims, screen on/off); "
-            + "tasks = the last few agent tasks with each step (lines = how many tasks, 1-10, default 3).";
-
-    static boolean known(String preset) { return Arrays.asList(PRESETS).contains(preset); }
-
-    /** 參數檢查：有問題回原因，沒問題回 null。 */
-    static String checkArgs(JSONObject a) {
-        Object p = a.opt("preset");
-        if (!(p instanceof String) || !known((String) p)) return "preset must be one of: " + String.join(", ", PRESETS);
-        Object n = a.opt("lines");
-        if (n != null && !(n instanceof Number)) return "lines must be a number";
-        Object f = a.opt("filter");
-        if (f != null && !(f instanceof String)) return "filter must be a string";
-        if (f != null && ((String) f).length() > MAX_FILTER) return "filter too long (max " + MAX_FILTER + ")";
-        return null;
-    }
-
-    static int lines(JSONObject a, String preset) {
-        if ("tasks".equals(preset)) return clamp(a.optInt("lines", DEFAULT_TASKS), 1, MAX_TASKS);
-        return clamp(a.optInt("lines", DEFAULT_LINES), MIN_LINES, MAX_LINES);
-    }
-
-    static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
+    static final int MAX_CHARS = 20_000;
 
     // ---------- 純文字處理（可單元測試） ----------
 
@@ -128,7 +95,7 @@ final class ConnectorLogs {
     /** 執行一個預設。在連線執行緒呼叫（可能等 root 幾秒）。 */
     static McpServerCore.Result read(Context c, JSONObject a) {
         String preset = a.optString("preset");
-        int n = lines(a, preset);
+        int n = ConnectorLogArgs.lines(a, preset);
         String q = a.optString("filter", "");
         String body;
         try {
@@ -208,7 +175,7 @@ final class ConnectorLogs {
     }
 
     private static List<String> activity(Context c) {
-        List<String> l = TransferStore.recentLog(c, MAX_LINES);
+        List<String> l = TransferStore.recentLog(c, ConnectorLogArgs.MAX_LINES);
         Collections.reverse(l);   // recentLog 是新到舊
         return l;
     }
