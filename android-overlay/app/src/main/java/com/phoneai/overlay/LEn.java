@@ -2161,7 +2161,8 @@ final class LEn {
         m.put("關鍵字（空白＝明天全部的活動）", "Keyword (empty = all of tomorrow's events)");
         m.put("第一行是每節的時間，接著每天一行，科目用逗號隔開，空堂就留空。", "The first line is the time of each period, then one line per day with subjects separated by commas; leave a free period empty.");
         m.put("「明天要交」：行事曆明天的活動，標題有這個字的才顯示", "\"Due tomorrow\": tomorrow's calendar events whose title contains this keyword");
-        m.put("還原預設", "Restore default");
+        m.put("填入範例", "Use sample");
+        m.put("還沒填課表：到設定的「手錶課表磚塊」填好再存", "No timetable yet: fill it in under \"Watch timetable tile\" in Settings and save");
         m.put("課表格式不對：", "The timetable format is wrong: ");
     }
 }

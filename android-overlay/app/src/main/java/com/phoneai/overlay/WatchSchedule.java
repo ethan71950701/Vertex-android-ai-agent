@@ -28,20 +28,23 @@ import java.util.concurrent.TimeUnit;
  */
 final class WatchSchedule {
     static final String PATH = "/vertex/tile", REFRESH = "/vertex/tile-refresh";
-    static final String DEFAULT_TABLE =
-            "時間: 08:00-08:50, 09:10-10:00, 10:10-11:00, 11:10-12:00, 13:05-13:55, 14:05-14:55, 15:10-16:00, 16:10-17:00\n"
-            + "一: 國語文, 英語文, 體育, 選修生物, 數學A, 選修物理, 選修物理\n"
-            + "二: 公民與社會, 選修生物, 科學實作物理篇, 英語文, 國語文, 數學A, 選修化學\n"
-            + "三: 數學A, 國語文, 自然探究與實作, 自然探究與實作, 週會, 班級活動, 彈性1\n"
-            + "四: 英語文, 彈性2, 體育, 選修化學, 地理, 公民與社會, 班級活動2\n"
-            + "五: 國語文, 英語文, 地理, 音樂, 美術, 科學實作化學篇, 數學A";
+    /** 範例課表：只給編輯視窗當格式參考，使用者存過自己的課表之後才會傳到手錶。 */
+    static final String SAMPLE_TABLE =
+            "時間: 08:00-08:50, 09:00-09:50, 10:00-10:50\n"
+            + "一: 國文, 英文, 數學\n"
+            + "二: 數學, , 體育\n"
+            + "三: 英文, 國文, 自然\n"
+            + "四: 社會, 數學, 英文\n"
+            + "五: 國文, 音樂, 美術";
     static final String DEFAULT_KEYWORD = "交";
     private static final String DAYS = "一二三四五六日";
 
     private WatchSchedule() { }
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("watch_schedule", Context.MODE_PRIVATE); }
-    static String table(Context c) { return prefs(c).getString("table", DEFAULT_TABLE); }
+    static String table(Context c) { return prefs(c).getString("table", SAMPLE_TABLE); }
+    /** 使用者存過自己的課表了沒。 */
+    static boolean hasTable(Context c) { return prefs(c).contains("table"); }
     static String keyword(Context c) { return prefs(c).getString("keyword", DEFAULT_KEYWORD); }
 
     /** 把課表文字轉成 JSON；格式不對就丟出錯誤，訊息給人看。 */
@@ -117,6 +120,7 @@ final class WatchSchedule {
 
     /** 把課表和明天要交的送到手錶（背景執行緒呼叫）。回傳給人看的結果。 */
     static String push(Context c) {
+        if (!hasTable(c)) return L.t("還沒填課表：到設定的「手錶課表磚塊」填好再存");   // 不把範例當成真的課表傳過去；手錶上原本的資料留著
         try {
             JSONObject data = new JSONObject();
             data.put("table", parse(table(c)));

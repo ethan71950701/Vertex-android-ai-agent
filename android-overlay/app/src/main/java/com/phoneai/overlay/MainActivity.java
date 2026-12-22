@@ -1541,11 +1541,11 @@ public class MainActivity extends Activity {
                 .setTitle(L.t("手錶課表磚塊"))
                 .setView(sv)
                 .setPositiveButton(L.t("儲存"), null)
-                .setNeutralButton(L.t("還原預設"), null)
+                .setNeutralButton(L.t("填入範例"), null)
                 .setNegativeButton(L.t("取消"), null)
                 .create();
         dlg.setOnShowListener(d -> {
-            dlg.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener(v -> et.setText(WatchSchedule.DEFAULT_TABLE));
+            dlg.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener(v -> et.setText(WatchSchedule.SAMPLE_TABLE));
             dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> {
                 String text = et.getText().toString();
                 try { WatchSchedule.parse(text); }

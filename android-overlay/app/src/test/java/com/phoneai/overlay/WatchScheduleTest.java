@@ -7,12 +7,12 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public class WatchScheduleTest {
-    @Test public void parsesDefaultTable() throws Exception {
-        JSONObject o = WatchSchedule.parse(WatchSchedule.DEFAULT_TABLE);
-        assertEquals(8, o.getJSONArray("periods").length());
+    @Test public void parsesSampleTable() throws Exception {
+        JSONObject o = WatchSchedule.parse(WatchSchedule.SAMPLE_TABLE);
+        assertEquals(3, o.getJSONArray("periods").length());
         assertEquals("08:00", o.getJSONArray("periods").getJSONArray(0).getString(0));
-        assertEquals("體育", o.getJSONObject("days").getJSONArray("1").getString(2));
-        assertEquals("數學A", o.getJSONObject("days").getJSONArray("5").getString(6));
+        assertEquals("數學", o.getJSONObject("days").getJSONArray("1").getString(2));
+        assertEquals("", o.getJSONObject("days").getJSONArray("2").getString(1));
     }
 
     @Test public void keepsEmptyPeriodsAndPadsHours() throws Exception {
