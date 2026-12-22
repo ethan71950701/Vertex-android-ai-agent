@@ -28,8 +28,6 @@ final class GmailOAuth {
     static final String AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
     static final String TOKEN = "https://oauth2.googleapis.com/token";
     static final String SEND = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send";
-    /** 有附件時改用上傳網址：直接送整封信（message/rfc822），不用再包一層 base64，上限 35 MB（一般網址的 JSON 小很多）。 */
-    static final String SEND_UPLOAD = "https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=media";
     static final String SCOPE = "https://www.googleapis.com/auth/gmail.send openid email";
 
     /** 授權或寄信失敗：message 是給使用者看的原因；reauth 為 true 代表授權已失效，要重新登入。 */
@@ -135,7 +133,7 @@ final class GmailOAuth {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         try {
             c.setConnectTimeout(15_000);
-            c.setReadTimeout(60_000);   // 有附件的信可能好幾 MB
+            c.setReadTimeout(20_000);
             c.setRequestMethod("POST");
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", contentType);
@@ -176,7 +174,6 @@ final class GmailOAuth {
     }
 
     static void send(String accessToken, String mime) throws Exception {
-        if (mime.contains("Content-Type: multipart/")) post(SEND_UPLOAD, "message/rfc822", mime, accessToken);
-        else post(SEND, "application/json", new JSONObject().put("raw", rawFor(mime)).toString(), accessToken);
+        post(SEND, "application/json", new JSONObject().put("raw", rawFor(mime)).toString(), accessToken);
     }
 }

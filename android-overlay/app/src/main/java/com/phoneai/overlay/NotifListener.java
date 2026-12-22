@@ -23,11 +23,6 @@ public class NotifListener extends NotificationListenerService {
     @Override public void onListenerConnected() { instance = this; }
     @Override public void onListenerDisconnected() { if (instance == this) instance = null; }
 
-    /** 手錶傳話：手錶剛問過 Claude，就把 Claude Duet 的新通知（回覆）轉給手錶（見 WatchRelay）。 */
-    @Override public void onNotificationPosted(StatusBarNotification sbn) {
-        try { WatchRelay.onNotificationPosted(this, sbn); } catch (Throwable t) { CrashLog.w("NotifListener", t); }
-    }
-
     static ComponentName component(Context c) { return new ComponentName(c, NotifListener.class); }
 
     static boolean enabled(Context c) {

@@ -264,9 +264,8 @@ public final class DirectDisplay {
                 | (1 << 11)       // OWN_DISPLAY_GROUP
                 | (1 << 12)       // ALWAYS_UNLOCKED
                 | (1 << 13)       // TOUCH_FEEDBACK_DISABLED
-                | (1 << 14);      // OWN_FOCUS
-        // 不加 DEVICE_DISPLAY_GROUP（1 << 15）：它會把背景螢幕併回主螢幕那一組，主螢幕一關它也跟著關，點擊就被丟掉。
-        // 只留 OWN_DISPLAY_GROUP，讓背景螢幕自己一組電源。
+                | (1 << 14)       // OWN_FOCUS
+                | (1 << 15);      // DEVICE_DISPLAY_GROUP
         Constructor<android.hardware.display.DisplayManager> ctor =
                 android.hardware.display.DisplayManager.class.getDeclaredConstructor(Context.class);
         ctor.setAccessible(true);

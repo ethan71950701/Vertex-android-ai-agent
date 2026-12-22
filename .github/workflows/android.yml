@@ -13,11 +13,6 @@ on:
       - "windows-transfer/**"
       - ".github/workflows/android.yml"
   workflow_dispatch:
-    inputs:
-      prerelease:
-        description: "工作分支的 VertexMailer.apk 另外發布成「預先發布」版（App 的自動更新會略過預先發布版）"
-        type: boolean
-        default: false
 
 # 權限：整個 workflow 預設只讀；只有「發布」那個 job 才有寫入權限（建置 job 會跑 Gradle 與第三方程式，不給它能改 repo 或發 Release 的權杖）。
 # 簽名金鑰：單元測試之後才還原金鑰檔，密碼只在「Build release APK」那一個步驟的環境變數裡，不寫進 GITHUB_ENV；金鑰檔建置完立刻刪掉。
@@ -96,9 +91,6 @@ jobs:
           # 獨立小 App「Vertex 通知信」（模塊）：同一把金鑰簽名，一起放進 Release
           gradle --no-daemon :mailer:assembleRelease
           cp mailer/build/outputs/apk/release/mailer-release.apk app/build/outputs/apk/release/VertexMailer.apk
-          # Galaxy Watch（Wear OS）上的「Vertex 手錶」：套件名稱跟主 App 一樣、同一把金鑰簽名，手錶傳話才連得上
-          gradle --no-daemon :wear:assembleRelease -PgitSha=${GITHUB_SHA::7}
-          cp wear/build/outputs/apk/release/wear-release.apk app/build/outputs/apk/release/VertexWatch.apk
       - name: Remove signing key file
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
@@ -113,7 +105,7 @@ jobs:
         run: |
           set -euo pipefail
           cd android-overlay/app/build/outputs/apk/release
-          sha256sum PhoneAI.apk VertexMailer.apk VertexWatch.apk > SHA256SUMS.txt   # 檔名用相對的：使用者下載到同一個資料夾就能 sha256sum -c 核對
+          sha256sum PhoneAI.apk VertexMailer.apk > SHA256SUMS.txt   # 檔名用相對的：使用者下載到同一個資料夾就能 sha256sum -c 核對
           sha256sum -c SHA256SUMS.txt
           cat SHA256SUMS.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -122,14 +114,7 @@ jobs:
           path: |
             android-overlay/app/build/outputs/apk/release/PhoneAI.apk
             android-overlay/app/build/outputs/apk/release/VertexMailer.apk
-            android-overlay/app/build/outputs/apk/release/VertexWatch.apk
             android-overlay/app/build/outputs/apk/release/SHA256SUMS.txt
-          if-no-files-found: error
-      # 只想試通知信時不用下載整包：VertexMailer.apk 另外放一個小的下載
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: VertexMailer-apk
-          path: android-overlay/app/build/outputs/apk/release/VertexMailer.apk
           if-no-files-found: error
 
   # 手機版與 Windows 版的互傳協定互通測試（Java 對 Python，雙向＋回應金鑰）：獨立 job，不碰簽名金鑰；沒過就不發布
@@ -318,7 +303,7 @@ jobs:
           # GitHub 偶爾回 500，或上傳到一半失敗留下半成品（再傳會說「檔案已存在」）：失敗就刪掉這個版本的半成品，等一下再試，最多 3 次
           ok=0
           for attempt in 1 2 3; do
-            if gh release create "$TAG" apk/PhoneAI.apk apk/VertexMailer.apk apk/VertexWatch.apk apk/PhoneAI.exe apk/PhoneAI-MCP.exe apk/SHA256SUMS.txt "${EXTRA[@]}" \
+            if gh release create "$TAG" apk/PhoneAI.apk apk/VertexMailer.apk apk/PhoneAI.exe apk/PhoneAI-MCP.exe apk/SHA256SUMS.txt "${EXTRA[@]}" \
                 --target "$GITHUB_SHA" --title "PhoneAI ${SHORT}" --latest \
                 --notes-file "$RUNNER_TEMP/notes.md"; then ok=1; break; fi
             echo "建立 Release 失敗（第 ${attempt} 次），清掉半成品後重試"
@@ -354,40 +339,3 @@ jobs:
             git commit -m "Archive changelog for $V [skip ci]"
             git push origin HEAD:main || echo "push failed; archive CHANGELOG.md by hand"
           fi
-
-  # 工作分支試用版：手動觸發並勾選 prerelease 時，只把 VertexMailer.apk 發布成「預先發布」版，手機點連結就能下載（不用登入、不用解壓）。
-  # App 的自動更新只看正式版（Updater 略過 prerelease），不會被它影響。用完記得刪掉這個預先發布版。
-  prerelease:
-    needs: [build]
-    if: github.event_name == 'workflow_dispatch' && inputs.prerelease && github.ref != 'refs/heads/main' && needs.build.outputs.signed == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: phoneai-overlay-apk
-          path: apk
-      - name: Verify checksum
-        run: |
-          set -euo pipefail
-          cd apk
-          sha256sum -c SHA256SUMS.txt
-      - name: Publish VertexMailer pre-release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          SHORT=${GITHUB_SHA::7}
-          TAG="mailer-test-$((GITHUB_RUN_NUMBER + 1000))-${SHORT}"
-          grep VertexMailer.apk apk/SHA256SUMS.txt > apk/VertexMailer.sha256
-          {
-            echo "工作分支 ${GITHUB_REF_NAME} 的 VertexMailer 試用版（預先發布，不是正式版）｜VertexMailer test build from branch ${GITHUB_REF_NAME} (pre-release, not a stable release)"
-            echo
-            echo "commit: ${GITHUB_SHA}"
-            echo
-            echo "SHA-256："
-            sed 's/^/    /' apk/VertexMailer.sha256
-          } > "$RUNNER_TEMP/notes.md"
-          gh release create "$TAG" apk/VertexMailer.apk --prerelease --target "$GITHUB_SHA" --title "VertexMailer 試用版 $((GITHUB_RUN_NUMBER + 1000))" --notes-file "$RUNNER_TEMP/notes.md"

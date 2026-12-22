@@ -185,10 +185,7 @@ final class AgentLoop {
 
     /** macroTask：路由認為這句話是某個記住的任務的另一種說法（沒有就 null）。一次只跑一個：助理面板與首頁輸入同時送出時，後來的會被擋下，不會互相蓋掉狀態與搶畫面。 */
     static String run(Context c, String task, Ui ui, String preOpen, String macroTask) {
-        boolean entered = GATE.tryEnter();
-        for (int i = 0; !entered && watchHold && i < 450; i++) { sleep(200); entered = GATE.tryEnter(); }   // 手錶傳話正在用背景螢幕：一下就好，等它做完（最多 90 秒），不用問要不要停掉
-        if (!entered) {
-            if (watchHold) return L.t("手錶傳話正在用背景螢幕，等一下再說一次。");
+        if (!GATE.tryEnter()) {
             // 上一個操作還沒結束（通知可能已經不見了、或它卡住了）：講清楚狀況，讓使用者選擇要不要停掉它，不要只回一句「正在進行」就沒辦法了
             long now = System.currentTimeMillis();
             boolean stop = ui != null && ui.confirm(RunStatus.askStop(now, runStartedAt, lastBeatAt, lastStep));
@@ -213,22 +210,6 @@ final class AgentLoop {
             GATE.exit();
         }
     }
-
-    private static volatile boolean watchHold;
-
-    /**
-     * 手錶傳話（DuetBg）要用背景螢幕時先佔住同一道門：背景螢幕開著的時候，所有操作指令都會被改到那個螢幕上，
-     * 這時開始別的任務會操作到 Claude Duet。佔不到（正在做別的操作）回 false；用完一定要 releaseWatch。
-     */
-    static boolean holdForWatch() {
-        if (!GATE.tryEnter()) return false;
-        watchHold = true;
-        return true;
-    }
-
-    static void releaseWatch() { watchHold = false; GATE.exit(); }
-
-    static boolean heldByWatch() { return watchHold; }
 
     /** 有自動操作（或遠端的單一動作）正在進行。 */
     static boolean busy() { return GATE.busy(); }

@@ -14,4 +14,3 @@ dependencyResolutionManagement {
 rootProject.name = "PhoneAIOverlay"
 include ":app"
 include ":mailer"
-include ":wear"
