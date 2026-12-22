@@ -1381,6 +1381,46 @@ public class MainActivity extends Activity {
                     cfg().getBoolean("soft_confirm_never", false), (v, on) -> cfg().edit().putBoolean("soft_confirm_never", on).apply());
             Ui.switchRow(this, g, 0, 1, "monitor", L.t("讓已配對的電腦遠端操作這支手機（MCP）"), L.t("電腦版互傳的 --mcp 讓 Claude Desktop 等 AI 工具讀畫面、截圖、點擊、輸入、開 App。只有配對過的電腦連得進來；會一起開啟互傳檔案並常駐通知。付款、傳送、刪除、銀行 App、登入頁一律先在手機上問你。預設關"),
                     RemoteControl.switchOn(this), (v, on) -> RemoteControl.setEnabled(this, on));
+            {   // Claude 連接器：claude.ai／Claude App 透過自訂連接器操作這支手機（本機伺服器＋Termux 通道＋OAuth 驗證碼）
+                final TextView[] st = new TextView[1];
+                Ui.switchRow(this, g, 0, 1, "transfer", L.t("讓 Claude 透過連接器操作這支手機（MCP）"), L.t("在本機 127.0.0.1:47323 開 MCP 伺服器，按「開公網」（要 root）或用 Termux 的 cloudflared 開成 HTTPS 網址後，把「網址/mcp」加成 Claude 的自訂連接器。每次連線手機會跳通知顯示 6 位數驗證碼，要在授權頁輸入。付款、傳送、刪除、銀行 App、登入頁一律先在手機上問你。預設關"),
+                        ClaudeConnector.enabled(this), (v, on) -> {
+                            ClaudeConnector.setEnabled(this, on);
+                            v.postDelayed(() -> { if (st[0] != null) st[0].setText(connectorStatus()); }, 800);
+                        });
+                Ui.switchRow(this, g, 0, 1, "bell", L.t("連接器安靜模式"), L.t("不開常駐通知，也不會出現在「運作中的應用程式」；靠「通知存取」讓連接器一直在背景，重開機後也會自己開好。沒開通知存取時會自動改用常駐通知。預設開"),
+                        ConnectorCore.quietPref(this), (v, on) -> {
+                            ConnectorCore.setQuietPref(this, on);
+                            if (on && !NotifListener.enabled(this)) new Thread(() -> NotifListener.ensure(getApplicationContext()), "notif-ensure").start();
+                            if (ClaudeConnector.enabled(this)) ClaudeConnector.bringUp(this);
+                            v.postDelayed(() -> { if (st[0] != null) st[0].setText(connectorStatus()); }, 800);
+                        });
+                LinearLayout innerC = Ui.card(this, g);
+                st[0] = Ui.body(this, connectorStatus());
+                innerC.addView(st[0]);
+                final Runnable refresh = () -> runOnUiThread(() -> { if (st[0] != null) st[0].setText(connectorStatus()); });
+                ConnectorTunnel.listener = refresh;
+                Ui.buttons(this, innerC, Ui.tonal(this, L.t("開公網"), v -> startTunnel(refresh)),
+                        Ui.tonal(this, L.t("關公網"), v -> {
+                            ConnectorTunnel.setAuto(this, false);
+                            ConnectorTunnel.stopAsync(getApplicationContext());
+                        }),
+                        Ui.tonal(this, L.t("複製網址"), v -> {
+                            String u = ConnectorTunnel.publicUrl;
+                            if (u.isEmpty()) {
+                                android.widget.Toast.makeText(this, L.t("通道還沒開好，先按「開公網」"), android.widget.Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("mcp", u + "/mcp"));
+                            android.widget.Toast.makeText(this, L.t("已複製，貼到 Claude 的自訂連接器網址"), android.widget.Toast.LENGTH_SHORT).show();
+                        }));
+                Ui.buttons(this, innerC, Ui.tonal(this, L.t("設定 ngrok"), v -> askNgrokToken(refresh)),
+                        Ui.tonal(this, L.t("撤銷所有連線"), v -> {
+                    ClaudeConnector.revokeAll(this);
+                    st[0].setText(connectorStatus());
+                    android.widget.Toast.makeText(this, L.t("已撤銷。Claude 下次要用時會重新連線並要你輸入驗證碼"), android.widget.Toast.LENGTH_LONG).show();
+                }));
+            }
             Ui.switchRow(this, g, 0, 1, "clock", L.t("鎖屏時也嘗試執行定時操作（實驗）"), L.t("定時自動操作預設要等你解鎖才做（App 不碰鎖屏密碼）；打開後，有背景模式時手機鎖著也會在背景螢幕試著做，不一定每支手機都行得通"),
                     cfg().getBoolean("sched_try_locked", false), (v, on) -> cfg().edit().putBoolean("sched_try_locked", on).apply());
             {   // 任務一開始最多做幾步（不夠會問要不要再加 10 步）
@@ -1658,5 +1698,86 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == 2) recreate();   // 日曆權限：更新設定頁那一列的說明
+    }
+
+    /** Claude 連接器的狀態（設定頁）：伺服器一行＋公網通道一行。 */
+    private String connectorStatus() {
+        if (!ClaudeConnector.enabled(this)) return L.t("連接器：關閉");
+        if (!ConnectorCore.running) {
+            String e = ConnectorCore.lastError;
+            return L.t("連接器：沒在執行") + (e == null || e.isEmpty() ? "" : "（" + e + "）");
+        }
+        String s = String.format(L.t("連接器：執行中，本機 http://127.0.0.1:%d；已連線 %d 個"), ClaudeConnector.PORT, ClaudeConnector.auth(this).activeCount())
+                + "\n" + (ConnectorCore.quiet(this) ? L.t("模式：安靜（沒有常駐通知）") : ConnectorCore.quietPref(this) ? L.t("模式：常駐通知（安靜模式要先開通知存取）") : L.t("模式：常駐通知"));
+        String u = ConnectorTunnel.publicUrl;
+        boolean ng = ConnectorTunnel.ngrok(this);
+        s += "\n" + (ng ? (ConnectorTunnel.hasNgrokToken(this) ? L.t("公網方式：ngrok 固定網址（金鑰已設定）") : L.t("公網方式：ngrok 固定網址（還沒貼金鑰）")) : L.t("公網方式：Cloudflare 臨時網址"));
+        if (!u.isEmpty()) return s + "\n" + String.format(L.t("公網網址：%s/mcp（加到 Claude 的自訂連接器）"), u) + "\n" + (ng ? L.t("ngrok 的網址固定不變，加過一次就好") : L.t("網址每次開通道都會換，換了要到 Claude 重加連接器"));
+        String t = ConnectorTunnel.status;
+        return s + "\n" + (t == null || t.isEmpty() ? L.t("公網：沒開。按「開公網」，或用 Termux 開通道") : L.t("公網：") + t);
+    }
+
+    /** 「開公網」：沒 root 就說明；cloudflared 沒下載過先問要不要下載，再開通道。 */
+    private void startTunnel(Runnable refresh) {
+        if (!ClaudeConnector.enabled(this) || !ConnectorCore.running) {
+            android.widget.Toast.makeText(this, L.t("先打開上面的連接器開關"), android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final android.content.Context app = getApplicationContext();
+        final boolean ng = ConnectorTunnel.ngrok(this);
+        if (ng && !ConnectorTunnel.hasNgrokToken(this)) { askNgrokToken(refresh); return; }
+        final Runnable go = () -> ConnectorTunnel.openAsync(app, refresh);
+        if (!Root.isRoot()) {
+            new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                    .setTitle(L.t("一鍵公網要 root"))
+                    .setMessage(L.t("這支手機沒有 root，App 沒辦法自己執行 cloudflared。請照說明在 Termux 執行 cloudflared 開通道。"))
+                    .setPositiveButton(L.t("知道了"), null).show();
+            return;
+        }
+        if (ConnectorTunnel.downloaded(this)) { go.run(); return; }
+        if (ng) {
+            new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                    .setTitle(L.t("要下載 ngrok 嗎？"))
+                    .setMessage(L.t("固定網址要用 ngrok 的官方程式（約 10 MB），從 ngrok 的官方下載點下載。只會下載這一次，之後每次開通道前都會核對檔案沒被換掉。"))
+                    .setPositiveButton(L.t("下載並開通道"), (d, w) -> go.run())
+                    .setNegativeButton(L.t("取消"), null).show();
+            return;
+        }
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle(L.t("要下載 cloudflared 嗎？"))
+                .setMessage(String.format(L.t("一鍵公網要用 Cloudflare 的 cloudflared %s（約 36 MB），從 Cloudflare 在 GitHub 的官方發布頁下載，會核對檔案雜湊。只會下載這一次。"), ConnectorTunnel.VERSION))
+                .setPositiveButton(L.t("下載並開通道"), (d, w) -> go.run())
+                .setNegativeButton(L.t("取消"), null).show();
+    }
+
+    /** 「設定 ngrok」：貼 ngrok 金鑰（密碼框，不顯示、不記到紀錄）。貼好就改用 ngrok 並開通道。 */
+    private void askNgrokToken(Runnable refresh) {
+        final android.widget.EditText in = new android.widget.EditText(this);
+        in.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        in.setHint(L.t("貼上 ngrok 的 Authtoken"));
+        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+        int pad = Ui.dp(this, 20);
+        box.setPadding(pad, Ui.dp(this, 8), pad, 0);
+        box.addView(in);
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle(L.t("設定 ngrok 固定網址"))
+                .setMessage(L.t("到 ngrok 網站登入後，在「Your Authtoken」頁按複製，貼到下面。金鑰只存在這支手機的 Vertex 裡。"))
+                .setView(box)
+                .setPositiveButton(L.t("儲存並開通道"), (d, w) -> {
+                    String t = in.getText().toString().trim();
+                    if (t.length() < 20) {
+                        android.widget.Toast.makeText(this, L.t("金鑰看起來不完整，請重新複製"), android.widget.Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    ConnectorTunnel.setNgrokToken(this, t);
+                    ConnectorTunnel.setNgrok(this, true);
+                    refresh.run();
+                    startTunnel(refresh);
+                })
+                .setNeutralButton(L.t("改回 Cloudflare"), (d, w) -> {
+                    ConnectorTunnel.setNgrok(this, false);
+                    refresh.run();
+                })
+                .setNegativeButton(L.t("取消"), null).show();
     }
 }

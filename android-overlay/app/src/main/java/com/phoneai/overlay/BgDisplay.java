@@ -36,6 +36,11 @@ final class BgDisplay {
     static volatile boolean active;
     static volatile int id;
     static volatile String sf = "";
+    /** 這個背景螢幕是 Claude 連接器（遠端）開的：遠端的每個動作都做在上面，最後一次呼叫後保留 REMOTE_KEEP_S 秒才收。 */
+    static volatile boolean remote;
+    static final int REMOTE_KEEP_S = 120;
+    /** 遠端開的背景螢幕不是遠端自己關的（閒置到時間、別的任務要用…）：下一個遠端的點擊、打字要擋下來，不然會落在使用者的主畫面。 */
+    static volatile boolean remoteLost;
     private static volatile Set<String> baseline = new HashSet<>();   // 建立背景螢幕前就有的螢幕編號
 
     /**
@@ -167,7 +172,16 @@ final class BgDisplay {
     /** 你碰了預覽窗（或在上面操作）：保留中就重新計時。 */
     static void touched(Context c) {
         if (lingerUntil == 0) return;
-        lingerUntil = android.os.SystemClock.uptimeMillis() + Math.max(5, keepSeconds(c)) * 1000L;
+        long until = android.os.SystemClock.uptimeMillis() + Math.max(5, keepSeconds(c)) * 1000L;
+        if (remote) until = Math.max(until, lingerUntil);   // 遠端開的：不要把剩下的保留時間縮短
+        lingerUntil = until;
+    }
+
+    /** 遠端（連接器）又呼叫了一次：背景螢幕從現在起再留 REMOTE_KEEP_S 秒（模型兩次呼叫之間常常超過一般的 15 秒）。 */
+    static synchronized void keepRemote() {
+        if (!active || !remote) return;
+        lingerUntil = android.os.SystemClock.uptimeMillis() + REMOTE_KEEP_S * 1000L;
+        scheduleLinger();
     }
 
     /** 新任務開始前：還在保留的舊背景螢幕要收掉，不然新任務的指令會被改寫到舊的背景螢幕上。 */
@@ -176,7 +190,9 @@ final class BgDisplay {
     }
 
     private static void stopQuietly() {
+        if (remote && active) remoteLost = true;   // 遠端自己要關的，呼叫端會再清掉
         active = false;
+        remote = false;
         id = 0;
         sf = "";
         Process p = host;

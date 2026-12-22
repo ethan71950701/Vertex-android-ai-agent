@@ -2,8 +2,10 @@ package com.phoneai.overlay;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -50,8 +52,21 @@ public class McpServerCoreTest {
             names.add(t.getString("name"));
             assertEquals("object", t.getJSONObject("inputSchema").getString("type"));
         }
-        for (String n : new String[]{"screen_read", "screenshot", "tap", "long_press", "swipe", "type_text", "press_key", "open_app", "list_apps", "run_task"})
+        for (String n : new String[]{"screen_read", "screenshot", "tap", "long_press", "swipe", "type_text", "press_key", "open_app", "close_background", "list_apps", "run_task", "list_files", "read_file", "read_logs"})
             assertTrue(n, names.contains(n));
+    }
+
+    @Test public void openAppHasOptionalBackground() throws Exception {
+        JSONArray tools = call("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}").getJSONObject("result").getJSONArray("tools");
+        for (int i = 0; i < tools.length(); i++) {
+            JSONObject t = tools.getJSONObject(i);
+            if (!"open_app".equals(t.getString("name"))) continue;
+            JSONObject s = t.getJSONObject("inputSchema");
+            assertEquals("boolean", s.getJSONObject("properties").getJSONObject("background").getString("type"));
+            assertEquals("[\"name\"]", s.getJSONArray("required").toString());
+            return;
+        }
+        fail("no open_app");
     }
 
     @Test public void callPassesPeerAndReturnsContent() throws Exception {
@@ -76,6 +91,9 @@ public class McpServerCoreTest {
         assertTrue(call(toolsCall(6, "press_key", "{\"key\":\"power\"}")).getJSONObject("result").getBoolean("isError"));
         assertTrue(call(toolsCall(7, "type_text", "{\"text\":\"\"}")).getJSONObject("result").getBoolean("isError"));
         assertTrue(call(toolsCall(8, "run_task", "{\"task\":\"  \"}")).getJSONObject("result").getBoolean("isError"));
+        assertTrue(call(toolsCall(8, "read_file", "{\"path\":\" \"}")).getJSONObject("result").getBoolean("isError"));
+        assertTrue(call(toolsCall(8, "read_file", "{\"path\":\"a.txt\",\"offset\":-1}")).getJSONObject("result").getBoolean("isError"));
+        assertTrue(call(toolsCall(8, "list_files", "{\"path\":5}")).getJSONObject("result").getBoolean("isError"));
         assertTrue(calls.isEmpty());
     }
 
@@ -98,5 +116,7 @@ public class McpServerCoreTest {
         assertNull(McpServerCore.checkArgs("swipe", new JSONObject().put("x1", 0).put("y1", 1000).put("x2", 500.5).put("y2", 0)));
         assertNull(McpServerCore.checkArgs("press_key", new JSONObject().put("key", "enter")));
         assertNull(McpServerCore.checkArgs("screen_read", new JSONObject()));
+        assertNull(McpServerCore.checkArgs("list_files", new JSONObject()));
+        assertNull(McpServerCore.checkArgs("read_file", new JSONObject().put("path", "/sdcard/Download/a.txt").put("offset", 20000)));
     }
 }
