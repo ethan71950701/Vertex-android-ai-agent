@@ -206,6 +206,11 @@
             android:exported="false" />
 
         <activity
+            android:name=".ExtensionsActivity"
+            android:theme="@style/AppTheme.Sub"
+            android:exported="false" />
+
+        <activity
             android:name=".CommandsActivity"
             android:theme="@style/AppTheme.Sub"
             android:exported="false" />
@@ -316,6 +321,17 @@
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- 手錶傳話（擴展，預設停用；WatchExt 開啟時才啟用）：Galaxy Watch 上的 Vertex 手錶 App 用 Data Layer 傳來的話（/vertex/ask），由 WatchRelay 送進 Claude Duet -->
+        <service
+            android:name=".WatchRelay"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/vertex" />
             </intent-filter>
         </service>
 

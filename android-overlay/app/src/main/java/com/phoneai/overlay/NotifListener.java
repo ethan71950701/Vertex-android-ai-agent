@@ -23,11 +23,23 @@ public class NotifListener extends NotificationListenerService {
     @Override public void onListenerConnected() { instance = this; }
     @Override public void onListenerDisconnected() { if (instance == this) instance = null; }
 
+    /** 手錶傳話：手錶剛問過 Claude，就把 Claude Duet 的新通知（回覆）轉給手錶（見 WatchRelay）。 */
+    @Override public void onNotificationPosted(StatusBarNotification sbn) {
+        if (!WatchExt.on) return;
+        try { WatchRelay.onNotificationPosted(this, sbn); } catch (Throwable t) { CrashLog.w("NotifListener", t); }
+    }
+
     static ComponentName component(Context c) { return new ComponentName(c, NotifListener.class); }
 
     static boolean enabled(Context c) {
         String s = Settings.Secure.getString(c.getContentResolver(), "enabled_notification_listeners");
         return s != null && s.contains(component(c).flattenToString());
+    }
+
+    /** 有沒有通知存取；沒有但有 root 就自己開。不會跳出系統設定頁。背景執行緒呼叫。 */
+    static boolean ensureQuiet(Context c) {
+        if (!enabled(c) && Root.available()) Maintenance.suRun("cmd notification allow_listener " + component(c).flattenToString());
+        return enabled(c);
     }
 
     /** 沒開通知存取：有 root 就自己開，沒有就打開系統設定頁讓使用者開。回傳說明給 AI（已經可以讀就回 null）。 */

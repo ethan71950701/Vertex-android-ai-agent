@@ -67,7 +67,7 @@ public class App extends Application {
         return a instanceof MainActivity || a instanceof OnboardingActivity || a instanceof DiagActivity || a instanceof MemoryActivity
                 || a instanceof LogActivity || a instanceof DigestActivity || a instanceof GuideActivity || a instanceof ConfirmActivity || a instanceof TransferActivity
                 || a instanceof TaskDetailActivity || a instanceof BrowseActivity || a instanceof FileSearchActivity
-                || a instanceof FcmSetupActivity || a instanceof FcmLabActivity || a instanceof NoticeActivity;
+                || a instanceof FcmSetupActivity || a instanceof FcmLabActivity || a instanceof NoticeActivity || a instanceof ExtensionsActivity;
     }
 
     static android.content.Context ctx;   // 給 Root 找 App 資料夾用
@@ -83,6 +83,8 @@ public class App extends Application {
         new Thread(() -> TailscaleControl.reconcile(this), "ts-reconcile").start();   // 上次我們開的 Tailscale 若因程序被殺沒關到，接手關回去
         FcmLab.refreshMyToken(this);   // 記下最新的 token（配對時要交給對方）
         GlassPrefs.load(this);
+        WatchExt.load(this);   // 手錶傳話擴展有沒有開（連接器要先知道，才決定列不列 send_to_watch）
+        try { DuetBg.recoverPanel(this); } catch (Throwable ignored) { }
         try { ClaudeConnector.resume(this); } catch (Throwable ignored) { }   // Claude 連接器開著：程序重新啟動後把本機伺服器帶回來
         try {   // 使用者解鎖手機時：把等著解鎖的定時自動操作補跑（也會順便跑到期的定時查詢）。沒有這個也沒關係，每 15 分鐘的排程會補上
             registerReceiver(new android.content.BroadcastReceiver() {

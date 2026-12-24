@@ -73,12 +73,13 @@ Vertex 的 ConnectorServer（只聽本機）→ RemoteControl → McpServerCore�
 
 | 預設 | 內容 | 需要 root |
 |---|---|---|
-| overview | 版本、裝置、執行模式、無障礙、通知存取、連接器／通道 | 否 |
+| overview | 版本、裝置、執行模式、無障礙、通知存取、連接器／通道、手錶傳話狀態 | 否 |
 | logcat | Vertex 自己的 logcat（系統只給自己的輸出） | 否 |
 | system | 系統 logcat 最近 5000 行裡提到 Vertex 套件名或 Vertex 程序的行（被殺、ANR、權限被擋） | 是 |
 | crash | 系統當機緩衝區（只有 Vertex 的） | 否 |
 | errors | app_errors.log | 否 |
 | connector | 連接器與通道狀態＋transfer.log（連接器、遠端操作、互傳紀錄） | 否 |
+| watch | 手錶傳話狀態＋WatchRelay／DuetBg 的錯誤與 logcat | 否 |
 | lifecycle | LifeLog（離開／回來、記憶體回收、螢幕開關） | 否 |
 | tasks | 最近 1～10 筆任務的每一步 | 否 |
 

@@ -5,6 +5,8 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+- 新增「擴展」頁（功能 → 擴展）：手錶傳話預設沒有，按「下載並開啟」才下載手錶 App（Galaxy Watch）和文字辨識模型，不用時可以移除。在手錶上講一句話，Vertex 幫你送進 Claude Duet，回覆顯示在手錶上｜New Extensions page (Functions → Extensions): the watch relay is off by default; "Download and turn on" fetches the watch app (Galaxy Watch) and a text recognition model, and you can remove it later. Speak on the watch, Vertex sends it to Claude Duet, and the reply shows on the watch
+
 ## 1.0.2002
 
 - 不再附「Vertex 通知信」（VertexMailer.apk）：已經裝好的還能用，不會再更新｜"Vertex Notification Mailer" (VertexMailer.apk) is no longer included; an installed copy keeps working but won't get updates
