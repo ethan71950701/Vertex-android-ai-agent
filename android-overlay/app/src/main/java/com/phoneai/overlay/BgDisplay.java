@@ -83,7 +83,10 @@ final class BgDisplay {
     static synchronized boolean start(Context c) { return start(c, null); }
 
     /** pkg：任務一開始要打開的 App（可為 null）；它是橫式的就建立橫式背景螢幕，橫式遊戲才不會被轉歪。 */
-    static synchronized boolean start(Context c, String pkg) {
+    static synchronized boolean start(Context c, String pkg) { return start(c, pkg, false); }
+
+    /** ownPower：背景螢幕自己一組電源，主螢幕關著時還能操作（手錶傳話用；一般任務維持原本的做法）。 */
+    static synchronized boolean start(Context c, String pkg, boolean ownPower) {
         stopQuietly();
         boolean landscape = isLandscapeApp(c, pkg);
         W = landscape ? 1200 : 720;
@@ -91,7 +94,7 @@ final class BgDisplay {
         try {
             Set<String> before = sfIds(Maintenance.suRun("dumpsys SurfaceFlinger --display-id"));
             baseline = new HashSet<>(before);
-            String cmd = "CLASSPATH=" + c.getApplicationInfo().sourceDir + " exec app_process / com.phoneai.overlay.DirectDisplay --host " + W + " " + H + " " + DPI;
+            String cmd = "CLASSPATH=" + c.getApplicationInfo().sourceDir + " exec app_process / com.phoneai.overlay.DirectDisplay --host " + W + " " + H + " " + DPI + (ownPower ? " own" : "");
             host = new ProcessBuilder(Root.su(), "-c", cmd).redirectErrorStream(true).start();
             final int[] got = {-1};
             final Process p = host;

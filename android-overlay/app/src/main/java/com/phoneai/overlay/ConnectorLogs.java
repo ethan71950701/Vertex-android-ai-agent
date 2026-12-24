@@ -112,6 +112,15 @@ final class ConnectorLogs {
                 case "crash": body = lines(ownLogcat("crash", 2000), q, n, "(the crash buffer has nothing from Vertex)"); break;
                 case "errors": body = lines(split(CrashLog.read(c)), q, n, "(Vertex's error log is empty)"); break;
                 case "connector": body = connectorStatus(c) + "\n\n--- recent activity (newest last) ---\n" + lines(activity(c), q, n, "(no activity yet)"); break;
+                case "watch": {
+                    List<String> l = new ArrayList<>();
+                    l.add("--- errors from watch relay ---");
+                    l.addAll(entriesMatching(CrashLog.read(c), "WatchRelay", "DuetBg"));
+                    l.add("--- logcat lines from watch relay ---");
+                    for (String x : ownLogcat(null, 3000)) if (x.contains("WatchRelay") || x.contains("DuetBg") || x.contains("Wearable")) l.add(x);
+                    body = watchStatus(c) + "\n\n" + lines(l, q, n, "");
+                    break;
+                }
                 case "lifecycle": body = lines(split(LifeLog.read(c)), q, n, "(no lifecycle events)"); break;
                 case "tasks": body = tasks(c, n, q); break;
                 default: return McpServerCore.Result.fail("Unknown preset.");
@@ -190,7 +199,7 @@ final class ConnectorLogs {
         try { sb.append("Notification access: ").append(NotifListener.enabled(c) ? "on" : "off").append('\n'); } catch (Throwable ignored) { }
         sb.append("Busy with a task: ").append(AgentLoop.busy()).append('\n');
         sb.append("Background screen: ").append(BgDisplay.active ? (BgDisplay.remote ? "open (connector)" : "open") : "closed").append('\n');
-        sb.append('\n').append(connectorStatus(c));
+        sb.append('\n').append(connectorStatus(c)).append("\n\n").append(watchStatus(c));
         return sb.toString();
     }
 
@@ -205,6 +214,15 @@ final class ConnectorLogs {
                 .append("; auto-start: ").append(ConnectorTunnel.auto(c)).append('\n');
         sb.append("Public URL: ").append(ConnectorTunnel.publicUrl.isEmpty() ? "(none)" : ConnectorTunnel.publicUrl).append('\n');
         sb.append("Tunnel status: ").append(ConnectorTunnel.status.isEmpty() ? "(none)" : ConnectorTunnel.status);
+        return sb.toString();
+    }
+
+    private static String watchStatus(Context c) {
+        StringBuilder sb = new StringBuilder("--- watch relay ---\n");
+        if (!WatchExt.on) return sb.append("Extension not installed").toString();
+        sb.append("Last send_to_watch: ").append(ago(WatchRelay.lastToolReply)).append('\n');
+        sb.append("Last ⌚ notification forwarded: ").append(ago(WatchRelay.lastNotifForward)).append('\n');
+        sb.append("Claude Duet background screen: ").append(DuetBg.display >= 0 ? "in use (display " + DuetBg.display + ")" : "not in use");
         return sb.toString();
     }
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 白色麥克風（按鈕上用，底色由程式畫） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#FFFFFF" android:pathData="M24,8a6,6 0 0,0 -6,6v10a6,6 0 0,0 12,0v-10a6,6 0 0,0 -6,-6z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M13,23h3a8,8 0 0,0 16,0h3a11,11 0 0,1 -9.5,10.9V39h-3v-5.1A11,11 0 0,1 13,23z" />
+</vector>

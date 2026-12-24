@@ -48,7 +48,7 @@ public final class DirectDisplay {
 
     public static void main(String[] args) throws Exception {
         if (args.length > 0 && "--host".equals(args[0])) {
-            host(Integer.parseInt(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]));
+            host(Integer.parseInt(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]), args.length > 4 && "own".equals(args[4]));
             return;
         }
         int w = Integer.parseInt(args[0]), h = Integer.parseInt(args[1]), dpi = Integer.parseInt(args[2]);
@@ -57,7 +57,7 @@ public final class DirectDisplay {
         Surface surface = askSurface(ctx);
         if (surface == null) throw new IllegalStateException(L.t("App 沒給 Surface"));
 
-        VirtualDisplay vd = createVd(ctx, w, h, dpi, surface);
+        VirtualDisplay vd = createVd(ctx, w, h, dpi, surface, false);
         int id = vd.getDisplay().getDisplayId();
         System.out.println("display " + id);
         System.out.flush();
@@ -90,7 +90,7 @@ public final class DirectDisplay {
     // ---- 正式的背景螢幕主機 ----
     private static volatile long hostDown;
 
-    private static void host(int w, int h, int dpi) throws Exception {
+    private static void host(int w, int h, int dpi, boolean ownPower) throws Exception {
         Looper.prepareMainLooper();
         final Handler main = new Handler(Looper.getMainLooper());
         final Context ctx = fakeContext();
@@ -109,7 +109,7 @@ public final class DirectDisplay {
                 fps[1] = 0;
             }
         }, main);
-        final VirtualDisplay vd = createVd(ctx, w, h, dpi, reader.getSurface());
+        final VirtualDisplay vd = createVd(ctx, w, h, dpi, reader.getSurface(), ownPower);
         final int id = vd.getDisplay().getDisplayId();
         hideIme(id);
         final Object im = inputManager();
@@ -253,7 +253,7 @@ public final class DirectDisplay {
         }
     }
 
-    private static VirtualDisplay createVd(Context ctx, int w, int h, int dpi, Surface surface) throws Exception {
+    private static VirtualDisplay createVd(Context ctx, int w, int h, int dpi, Surface surface, boolean ownPower) throws Exception {
         int flags = (1 << 0)      // PUBLIC
                 | (1 << 1)        // PRESENTATION
                 | (1 << 3)        // OWN_CONTENT_ONLY
@@ -264,8 +264,9 @@ public final class DirectDisplay {
                 | (1 << 11)       // OWN_DISPLAY_GROUP
                 | (1 << 12)       // ALWAYS_UNLOCKED
                 | (1 << 13)       // TOUCH_FEEDBACK_DISABLED
-                | (1 << 14)       // OWN_FOCUS
-                | (1 << 15);      // DEVICE_DISPLAY_GROUP
+                | (1 << 14);      // OWN_FOCUS
+        // DEVICE_DISPLAY_GROUP 會把背景螢幕併回主螢幕那一組，主螢幕一關它也跟著關，點擊就被丟掉；手錶傳話要在螢幕關著時送字，所以不加
+        if (!ownPower) flags |= 1 << 15;
         Constructor<android.hardware.display.DisplayManager> ctor =
                 android.hardware.display.DisplayManager.class.getDeclaredConstructor(Context.class);
         ctor.setAccessible(true);

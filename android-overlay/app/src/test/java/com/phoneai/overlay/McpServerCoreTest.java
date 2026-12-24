@@ -54,6 +54,7 @@ public class McpServerCoreTest {
         }
         for (String n : new String[]{"screen_read", "screenshot", "tap", "long_press", "swipe", "type_text", "press_key", "open_app", "close_background", "list_apps", "run_task", "list_files", "read_file", "read_logs"})
             assertTrue(n, names.contains(n));
+        assertFalse(names.contains("send_to_watch"));   // 手錶擴展沒開就不列
     }
 
     @Test public void openAppHasOptionalBackground() throws Exception {
@@ -118,5 +119,9 @@ public class McpServerCoreTest {
         assertNull(McpServerCore.checkArgs("screen_read", new JSONObject()));
         assertNull(McpServerCore.checkArgs("list_files", new JSONObject()));
         assertNull(McpServerCore.checkArgs("read_file", new JSONObject().put("path", "/sdcard/Download/a.txt").put("offset", 20000)));
+        assertNull(McpServerCore.checkArgs("send_to_watch", new JSONObject().put("text", "明天 8 點考英文")));
+        assertNotNull(McpServerCore.checkArgs("send_to_watch", new JSONObject().put("text", "  ")));
+        assertNotNull(McpServerCore.checkArgs("send_to_watch", new JSONObject().put("text", 5)));
+        assertNotNull(McpServerCore.checkArgs("send_to_watch", new JSONObject().put("text", new String(new char[4001]).replace('\0', 'a'))));
     }
 }

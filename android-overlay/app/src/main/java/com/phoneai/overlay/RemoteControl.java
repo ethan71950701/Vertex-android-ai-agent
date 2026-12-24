@@ -100,7 +100,10 @@ final class RemoteControl {
         if ("list_apps".equals(name)) return McpServerCore.Result.ok(listApps(c));
         if ("run_task".equals(name)) return runTask(c, peer, who, a.optString("task").trim());
         if ("list_files".equals(name) || "read_file".equals(name)) return files(c, peer, who, name, a);
+        if ("send_to_watch".equals(name)) return toWatch(c, a.optString("text").trim());
         if ("read_logs".equals(name)) return ConnectorLogs.read(c, a);
+        // 手錶傳話正在用它自己的背景螢幕送字：別的遠端動作等它做完，不然會點到它的畫面或把它關掉
+        if (AgentLoop.heldByWatch()) return McpServerCore.Result.fail("The phone is passing a watch message to Claude Duet right now. Try again in about 20 seconds.");
         if (AgentLoop.busy()) return McpServerCore.Result.fail("The phone is busy with another automated task. Try again later.");
         String lostNote = "";
         if (BgDisplay.remoteLost) switch (RemoteGuard.afterLost(name)) {
@@ -182,6 +185,16 @@ final class RemoteControl {
             default:
                 return McpServerCore.Result.fail("Unknown tool: " + name);
         }
+    }
+
+    /** 把文字傳到配對的手錶（Vertex 手錶 App 顯示成 Claude 的回覆）。 */
+    private static McpServerCore.Result toWatch(Context c, String text) {
+        if (!WatchExt.on) return McpServerCore.Result.fail("The watch extension is not installed on this phone (Vertex > Functions > Extensions).");
+        int n = WatchRelay.toWatch(c, text);
+        if (n == -2) return McpServerCore.Result.ok("Already on the watch: your chat reply started with \u231A, so the phone forwarded it from the notification. Nothing more was sent.");
+        if (n < 0) return McpServerCore.Result.fail("Could not reach the watch connection on the phone.");
+        if (n == 0) return McpServerCore.Result.fail("No watch is connected to the phone right now (Bluetooth off, or the watch is out of range).");
+        return McpServerCore.Result.ok("Shown on the watch.");
     }
 
     /** 交給自動操作的執行函式（跟 root／Shizuku／無障礙三種模式一樣的做法）。 */
@@ -333,6 +346,7 @@ final class RemoteControl {
                 return name + " " + (p.isEmpty() ? "/sdcard" : p.length() > 60 ? "…" + p.substring(p.length() - 60) : p);
             }
             case "open_app": return name + " " + a.optString("name") + (a.optBoolean("background") ? L.t("（背景螢幕，預覽小窗）") : "");
+            case "send_to_watch": return name + "（" + a.optString("text").length() + L.t(" 個字") + "）";
             case "read_logs": return name + " " + a.optString("preset") + (a.optString("filter").isEmpty() ? "" : " \"" + a.optString("filter") + "\"");
             case "run_task": {
                 String t = a.optString("task");

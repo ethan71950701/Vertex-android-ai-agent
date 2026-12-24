@@ -11,17 +11,18 @@ import java.util.Arrays;
 final class ConnectorLogArgs {
     private ConnectorLogArgs() { }
 
-    static final String[] PRESETS = {"overview", "logcat", "system", "crash", "errors", "connector", "lifecycle", "tasks"};
+    static final String[] PRESETS = {"overview", "logcat", "system", "crash", "errors", "connector", "watch", "lifecycle", "tasks"};
     static final int MIN_LINES = 10, MAX_LINES = 500, DEFAULT_LINES = 100, MAX_TASKS = 10, DEFAULT_TASKS = 3, MAX_FILTER = 100;
 
     /** 給 MCP 工具說明用：每個預設一行。 */
     static final String HELP =
-            "overview = app version, device, run mode, root, accessibility, notification access, connector/tunnel status (no lines); "
+            "overview = app version, device, run mode, root, accessibility, notification access, connector/tunnel and watch-relay status (no lines); "
             + "logcat = Vertex's own logcat (only its own process); "
             + "system = system log lines that mention Vertex (process killed, ANR, permission denials; needs root); "
             + "crash = the system crash buffer for Vertex; "
             + "errors = Vertex's own error log (crashes and caught errors); "
             + "connector = connector and tunnel status plus the recent connector / remote-control / transfer activity log; "
+            + "watch = watch relay status plus its errors and logcat lines; "
             + "lifecycle = recent app lifecycle events (left/returned, memory trims, screen on/off); "
             + "tasks = the last few agent tasks with each step (lines = how many tasks, 1-10, default 3).";
 

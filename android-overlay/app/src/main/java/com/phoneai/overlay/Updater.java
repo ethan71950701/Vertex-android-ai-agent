@@ -66,7 +66,7 @@ final class Updater {
                     if (as.getString("name").equals("PhoneAI-from-" + BuildConfig.VERSION_CODE + ".patch")) { pUrl = as.getString("browser_download_url"); pSize = as.optLong("size", 0); }
                     if (as.getString("name").equals("SHA256SUMS.txt")) sUrl = as.getString("browser_download_url");
                     if (as.getString("name").equals("PhoneAI.blocks")) bUrl = as.getString("browser_download_url");
-                    if (url == null && as.getString("name").endsWith(".apk")) {   // 不能在這裡 break：補丁、校驗碼、區塊檔在清單裡排在 APK 後面，break 了就永遠看不到（增量更新因此一直沒生效）
+                    if (url == null && as.getString("name").equals("PhoneAI.apk")) {   // 同一個 Release 還有 VertexWatch.apk，要指名；   // 不能在這裡 break：補丁、校驗碼、區塊檔在清單裡排在 APK 後面，break 了就永遠看不到（增量更新因此一直沒生效）
                         url = as.getString("browser_download_url");
                         size = as.optLong("size", 0);
                         name = as.getString("name");
@@ -316,11 +316,28 @@ final class Updater {
     }
 
     /** SHA256SUMS.txt 裡 PhoneAI.apk 那一行的雜湊；找不到回 null。 */
-    private static String wantedSha(String sumsUrl) throws Exception {
-        String sums = new String(httpBytes(sumsUrl, 64 * 1024), "UTF-8");
+    private static String wantedSha(String sumsUrl) throws Exception { return wantedSha(sumsUrl, "PhoneAI.apk"); }
+
+    /** 最新 Release 裡某個檔案的 {網址, SHA-256}；那一版沒有這個檔（校驗碼檔裡沒列）回 null。背景執行緒呼叫。 */
+    static String[] latestFile(String name) throws Exception {
+        JSONObject rel = latest();
+        org.json.JSONArray as = rel == null ? null : rel.optJSONArray("assets");
+        if (as == null || as.length() == 0) return null;
+        String any = as.getJSONObject(0).getString("browser_download_url");   // 同一個 Release 的檔案只差最後的檔名
+        String base = any.substring(0, any.lastIndexOf('/') + 1);
+        String sha = wantedSha(base + "SHA256SUMS.txt", name);
+        return sha == null ? null : new String[]{base + name, sha};
+    }
+
+    private static String wantedSha(String sumsUrl, String name) throws Exception {
+        return shaIn(new String(httpBytes(sumsUrl, 64 * 1024), "UTF-8"), name);
+    }
+
+    /** 從 SHA256SUMS.txt 的內容找某個檔名的雜湊（純邏輯，有單元測試）。 */
+    static String shaIn(String sums, String name) {
         for (String line : sums.split("\\r?\\n")) {
             String[] p = line.trim().split("\\s+");
-            if (p.length >= 2 && p[1].replace("*", "").equals("PhoneAI.apk") && p[0].matches("[0-9a-fA-F]{64}")) return p[0];
+            if (p.length >= 2 && p[1].replace("*", "").equals(name) && p[0].matches("[0-9a-fA-F]{64}")) return p[0];
         }
         return null;
     }
