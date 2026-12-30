@@ -1380,11 +1380,11 @@ public class MainActivity extends Activity {
             LinearLayout g = grp("sparkle", L.t("執行任務時"), L.t("光暈、背景模式、自動修復、實驗"), false);
             Ui.switchRow(this, g, 0, 1, "check_circle", L.t("低風險的確認一律不問"), L.t("「再給它 10 步」「送出這則訊息」這類確認不再跳框。付款、密碼、驗證碼、刪除、受保護的 App、系統設定一律照舊每次都問，不受這個影響。預設關：每次問，確認框上還可以選「這個任務內不再問」"),
                     cfg().getBoolean("soft_confirm_never", false), (v, on) -> cfg().edit().putBoolean("soft_confirm_never", on).apply());
-            Ui.switchRow(this, g, 0, 1, "monitor", L.t("讓已配對的電腦遠端操作這支手機（MCP）"), L.t("電腦版互傳的 --mcp 讓 Claude Desktop 等 AI 工具讀畫面、截圖、點擊、輸入、開 App。只有配對過的電腦連得進來；會一起開啟互傳檔案並常駐通知。付款、傳送、刪除、銀行 App、登入頁一律先在手機上問你。預設關"),
+            Ui.switchRow(this, g, 0, 1, "monitor", L.t("讓已配對的電腦遠端操作這支手機（MCP）"), L.t("電腦版互傳的 --mcp 讓 Claude Desktop 等 AI 工具讀畫面、截圖、點擊、輸入、開 App。只有配對過的電腦連得進來；會一起開啟互傳檔案並常駐通知。付款、傳送、刪除、銀行 App、登入頁都會先在手機上問你（除非你打開「不再詢問」）。預設關"),
                     RemoteControl.switchOn(this), (v, on) -> RemoteControl.setEnabled(this, on));
             {   // Claude 連接器：claude.ai／Claude App 透過自訂連接器操作這支手機（本機伺服器＋Termux 通道＋OAuth 驗證碼）
                 final TextView[] st = new TextView[1];
-                Ui.switchRow(this, g, 0, 1, "transfer", L.t("讓 Claude 透過連接器操作這支手機（MCP）"), L.t("在本機 127.0.0.1:47323 開 MCP 伺服器，按「開公網」（要 root）或用 Termux 的 cloudflared 開成 HTTPS 網址後，把「網址/mcp」加成 Claude 的自訂連接器。每次連線手機會跳通知顯示 6 位數驗證碼，要在授權頁輸入。付款、傳送、刪除、銀行 App、登入頁一律先在手機上問你。預設關"),
+                Ui.switchRow(this, g, 0, 1, "transfer", L.t("讓 Claude 透過連接器操作這支手機（MCP）"), L.t("在本機 127.0.0.1:47323 開 MCP 伺服器，按「開公網」（要 root）或用 Termux 的 cloudflared 開成 HTTPS 網址後，把「網址/mcp」加成 Claude 的自訂連接器。每次連線手機會跳通知顯示 6 位數驗證碼，要在授權頁輸入。付款、傳送、刪除、銀行 App、登入頁都會先在手機上問你（除非你打開「不再詢問」）。預設關"),
                         ClaudeConnector.enabled(this), (v, on) -> {
                             ClaudeConnector.setEnabled(this, on);
                             v.postDelayed(() -> { if (st[0] != null) st[0].setText(connectorStatus()); }, 800);
@@ -1422,7 +1422,7 @@ public class MainActivity extends Activity {
                     android.widget.Toast.makeText(this, L.t("已撤銷。Claude 下次要用時會重新連線並要你輸入驗證碼"), android.widget.Toast.LENGTH_LONG).show();
                 }));
             }
-            Ui.row(this, g, 0, 1, "list", L.t("遠端 AI 能用的功能"), L.t("上面兩種連線能做什麼，一個一個開關：讀畫面、點擊、看檔案、搬移和刪除檔案…"), Ui.chevron(this),
+            Ui.row(this, g, 0, 1, "list", L.t("遠端 AI 能用的功能"), L.t("上面兩種連線能做什麼，一個一個開關：讀畫面、點擊、看檔案、搬移和刪除檔案…要不要在手機上先問你，也在這裡設定"), Ui.chevron(this),
                     v -> startActivity(new Intent(this, McpToolsActivity.class)));
             Ui.switchRow(this, g, 0, 1, "clock", L.t("鎖屏時也嘗試執行定時操作（實驗）"), L.t("定時自動操作預設要等你解鎖才做（App 不碰鎖屏密碼）；打開後，有背景模式時手機鎖著也會在背景螢幕試著做，不一定每支手機都行得通"),
                     cfg().getBoolean("sched_try_locked", false), (v, on) -> cfg().edit().putBoolean("sched_try_locked", on).apply());

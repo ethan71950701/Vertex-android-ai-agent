@@ -21,6 +21,14 @@ final class RemoteGuard {
         }
     }
 
+    /** 這個動作會不會碰到畫面上的東西（點、滑、打字、Enter…）。只列出不會的，其他一律算會。 */
+    static boolean touches(String action) {
+        switch (action) {
+            case "back": case "home": case "open": case "close_background": case "wait": return false;
+            default: return true;
+        }
+    }
+
     /**
      * 讀不到畫面時（無障礙沒開、讀不到前景 App、或畫面上一個元件都沒有），程式認不出銀行 App 和「付款」「傳送」這類按鈕，
      * 所以會看到或改變畫面的動作要先問使用者。返回、回桌面不會送出東西，不用問。回傳「不再問」紀錄用的類別；不用問回 null。

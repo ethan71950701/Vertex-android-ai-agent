@@ -27,7 +27,7 @@ final class McpToolSet {
 
     static final Group[] GROUPS = {
         new Group("改檔案（預設關）",
-            new Item("move_file", "transfer", "移動、改名", "把檔案或資料夾搬到別的位置，或改名字。不會蓋掉已有的檔案", false),
+            new Item("move_file", "transfer", "移動、改名", "把檔案或資料夾搬到別的位置，或改名字。不會蓋掉已有的檔案，做之前不會再問", false),
             new Item("copy_file", "list", "複製", "複製檔案或資料夾，一次最多 2000 個檔案、2 GB", false),
             new Item("create_folder", "list", "建立資料夾", "建立新的資料夾", false),
             new Item("write_file", "note", "寫文字檔", "新增文字檔、接在後面寫，或換掉內容。換掉內容每次都問，舊的會放進 Vertex_Trash", false),

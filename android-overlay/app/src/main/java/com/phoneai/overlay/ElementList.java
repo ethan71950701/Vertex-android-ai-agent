@@ -20,12 +20,15 @@ final class ElementList {
     private static final int LABEL_MAX = 40;
 
     /** 畫面最上層、讀得到元件的視窗裡的元件；拿不到（無障礙沒開、沒有可讀的視窗）回空清單。 */
-    static List<JSONObject> collect(int w, int h) {
+    static List<JSONObject> collect(int w, int h) { return collect(w, h, false); }
+
+    /** judge＝每個元件多一個 s：點它會不會先問使用者（遠端操作的 screen_read 用，跟 at() 同一套判斷）。 */
+    static List<JSONObject> collect(int w, int h, boolean judge) {
         List<JSONObject> out = new ArrayList<>();
         RippleAccessibilityService svc = RippleAccessibilityService.instance;
         if (svc == null) return out;
         for (AccessibilityNodeInfo root : candidateRoots(svc, h)) {
-            walk(root, w, h, out);
+            walk(root, w, h, out, judge, SensitiveGate.isFileApp(String.valueOf(root.getPackageName())), false, null);
             if (!out.isEmpty()) return out;   // 最上層的視窗讀不到東西（例如收起來的通知欄），就換下一層
         }
         return out;
@@ -113,7 +116,8 @@ final class ElementList {
         return fallback;
     }
 
-    private static void walk(AccessibilityNodeInfo n, int w, int h, List<JSONObject> out) {
+    /** inList＝上層是清單；outer＝上層可點元件的判斷結果（沒有可點的上層是 null）。 */
+    private static void walk(AccessibilityNodeInfo n, int w, int h, List<JSONObject> out, boolean judge, boolean fileApp, boolean inList, Boolean outer) {
         if (n == null || out.size() >= MAX) return;
         if (n.isVisibleToUser()) {
             Rect r = new Rect();
@@ -121,53 +125,117 @@ final class ElementList {
             String label = label(n);
             boolean actionable = n.isClickable() || n.isLongClickable() || n.isCheckable() || n.isEditable();
             if (label.isEmpty() && actionable && !n.isEditable()) label = descendantText(n, 0);   // 可以點的整列（容器）自己沒有文字：用裡面第一個文字當名稱，AI 看得懂、巨集也記得下來
+            if (judge && actionable) outer = SensitiveGate.judge(target(n, inList, fileApp)) != null;
             boolean onScreen = r.width() > 0 && r.height() > 0 && r.bottom > 0 && r.top < h && r.right > 0 && r.left < w;
             if (onScreen && (actionable || !label.isEmpty())) {
                 String kind = n.isEditable() ? "輸入框" : actionable ? "按鈕" : "文字";
                 JSONObject el = element(out.size() + 1, (r.centerX() * 1000) / w, (r.centerY() * 1000) / h, label, kind, n.isFocused());
-                if (el != null) out.add(el);
+                if (el != null) {
+                    if (judge) try { el.put("s", outer != null ? outer : SensitiveGate.isAction(label)); } catch (org.json.JSONException ignored) { }   // 不能點的文字：點下去是點到外面那個可點的元件
+                    out.add(el);
+                }
             }
         }
-        for (int i = 0; i < n.getChildCount() && out.size() < MAX; i++) walk(n.getChild(i), w, h, out);
+        boolean list = inList || judge && isList(n);
+        for (int i = 0; i < n.getChildCount() && out.size() < MAX; i++) walk(n.getChild(i), w, h, out, judge, fileApp, list, outer);
+    }
+
+    /** 螢幕上某一點的元件：label＝名稱；sensitive＝要先問使用者時，確認框上顯示的文字（不用問是 null）。 */
+    static final class Spot {
+        final String label, sensitive;
+        Spot(String label, String sensitive) { this.label = label; this.sensitive = sensitive; }
     }
 
     /**
-     * 螢幕像素座標 (px,py) 上最小的、可以點的元件的名稱（自己沒有文字就用裡面第一個文字）；點的地方沒有可點的元件回空字串。
+     * 螢幕像素座標 (px,py) 上最小的、可以點的元件（自己沒有文字就用裡面第一個文字當名稱）；點的地方沒有可點的元件，名稱是空字串。
      * 遠端操作（MCP）用：電腦端只給座標，要靠它知道點下去的是不是「付款」「傳送」這類按鈕。
+     * 由上層視窗往下找：選單、對話框是另一個視窗，不能拿被它蓋住的元件來判斷。
      */
-    static String labelAt(int px, int py) {
+    static Spot at(int px, int py, int h) {
         RippleAccessibilityService svc = RippleAccessibilityService.instance;
-        if (svc == null) return "";
+        if (svc == null) return new Spot("", null);
+        String plain = "";   // 點的地方沒有可點的元件時，那裡的文字（有些 App 的按鈕沒有標示成可以點）
         try {
-            AccessibilityNodeInfo r = targetRoot(svc);
-            if (r == null) return "";
-            AccessibilityNodeInfo best = null;
-            long bestArea = Long.MAX_VALUE;
-            java.util.ArrayDeque<AccessibilityNodeInfo> q = new java.util.ArrayDeque<>();
-            q.add(r);
-            int seen = 0;
-            Rect b = new Rect();
-            while (!q.isEmpty() && seen < 1500) {
-                AccessibilityNodeInfo n = q.poll();
-                seen++;
-                if (!n.isVisibleToUser()) continue;
-                n.getBoundsInScreen(b);
-                if (!b.contains(px, py)) continue;
-                if (n.isClickable() || n.isLongClickable() || n.isCheckable()) {
+            for (AccessibilityNodeInfo root : candidateRoots(svc, h)) {
+                AccessibilityNodeInfo best = null, text = null;
+                boolean bestInList = false;
+                long bestArea = Long.MAX_VALUE, textArea = Long.MAX_VALUE;
+                java.util.ArrayDeque<AccessibilityNodeInfo> q = new java.util.ArrayDeque<>();
+                java.util.ArrayDeque<Boolean> lists = new java.util.ArrayDeque<>();   // 跟 q 同步：這個元件的上層是不是清單
+                q.add(root);
+                lists.add(false);
+                int seen = 0;
+                Rect b = new Rect();
+                while (!q.isEmpty() && seen < 1500) {
+                    AccessibilityNodeInfo n = q.poll();
+                    boolean inList = lists.poll();
+                    seen++;
+                    if (!n.isVisibleToUser()) continue;
+                    n.getBoundsInScreen(b);
+                    if (!b.contains(px, py)) continue;
                     long area = (long) b.width() * b.height();
-                    if (area < bestArea) { bestArea = area; best = n; }
+                    if (n.isClickable() || n.isLongClickable() || n.isCheckable()) {
+                        if (area <= bestArea) { bestArea = area; best = n; bestInList = inList; }   // 一樣大就取裡面那個：觸控是它收到
+                    } else if (area <= textArea && !label(n).isEmpty()) { textArea = area; text = n; }
+                    boolean list = inList || isList(n);
+                    for (int i = 0; i < n.getChildCount(); i++) {
+                        AccessibilityNodeInfo c = n.getChild(i);
+                        if (c != null) { q.add(c); lists.add(list); }
+                    }
                 }
-                for (int i = 0; i < n.getChildCount(); i++) {
-                    AccessibilityNodeInfo c = n.getChild(i);
-                    if (c != null) q.add(c);
+                if (best != null) {
+                    SensitiveGate.Target t = target(best, bestInList, SensitiveGate.isFileApp(String.valueOf(root.getPackageName())));
+                    return new Spot(t.label, SensitiveGate.judge(t));
                 }
+                if (plain.isEmpty() && text != null) plain = label(text);
             }
-            if (best == null) return "";
-            String l = label(best);
-            return l.isEmpty() ? descendantText(best, 0) : l;
-        } catch (Throwable t) {
-            return "";
+        } catch (Throwable ignored) { }
+        return new Spot("", SensitiveGate.isAction(plain) ? plain : null);
+    }
+
+    /** 丟掉無障礙的快取，下一次讀到的是 App 現在的畫面：清單重新整理後，快取裡的列可能還是上一個項目的文字。 */
+    static void fresh() {
+        RippleAccessibilityService svc = RippleAccessibilityService.instance;
+        if (svc == null) return;
+        try { svc.clearCache(); } catch (Throwable ignored) { }
+    }
+
+    private static boolean isList(AccessibilityNodeInfo n) {
+        if (n.getCollectionInfo() != null) return true;
+        String cls = String.valueOf(n.getClassName());
+        return cls.endsWith("RecyclerView") || cls.endsWith("ListView") || cls.endsWith("GridView");
+    }
+
+    /** 給 SensitiveGate 判斷用的資料：自己的文字和描述都要，加上裡面不能單獨點的文字。 */
+    private static SensitiveGate.Target target(AccessibilityNodeInfo n, boolean inList, boolean fileApp) {
+        SensitiveGate.Target t = new SensitiveGate.Target();
+        t.editable = n.isEditable();
+        t.inList = inList;
+        t.fileApp = fileApp;
+        addText(t.texts, n.getText());
+        addText(t.texts, n.getContentDescription());
+        int own = t.texts.size();
+        innerTexts(n, 0, t.texts);
+        t.label = label(n);
+        if (t.label.isEmpty()) t.label = t.texts.size() > own ? cut(t.texts.get(own)) : descendantText(n, 0);
+        return t;
+    }
+
+    /** 裡面不能單獨點的文字（最多往下 5 層、12 段）。可以單獨點的按鈕不算：點外面這一塊不會按到它。 */
+    private static void innerTexts(AccessibilityNodeInfo n, int depth, List<String> out) {
+        for (int i = 0; depth < 5 && i < n.getChildCount() && i < 20 && out.size() < 12; i++) {
+            AccessibilityNodeInfo c = n.getChild(i);
+            if (c == null || !c.isVisibleToUser() || c.isClickable() || c.isLongClickable() || c.isEditable()) continue;
+            addText(out, c.getText());
+            addText(out, c.getContentDescription());
+            innerTexts(c, depth + 1, out);
         }
+    }
+
+    private static void addText(List<String> out, CharSequence t) {
+        if (t == null) return;
+        String s = t.toString().trim();
+        if (!s.isEmpty()) out.add(s.length() > 200 ? s.substring(0, 200) : s);
     }
 
     /** 容器底下第一個有文字的子元件的文字（最多往下 3 層、每層看前 6 個）；沒有回空字串。 */
@@ -188,7 +256,11 @@ final class ElementList {
         CharSequence t = n.getText();
         if (t == null || t.toString().trim().isEmpty()) t = n.getContentDescription();
         if (t == null) return "";
-        String s = t.toString().trim().replace('\n', ' ');
+        return cut(t.toString());
+    }
+
+    private static String cut(String t) {
+        String s = t.trim().replace('\n', ' ');
         return s.length() > LABEL_MAX ? s.substring(0, LABEL_MAX) : s;
     }
 

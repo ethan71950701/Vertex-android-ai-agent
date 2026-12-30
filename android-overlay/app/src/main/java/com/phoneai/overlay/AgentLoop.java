@@ -1130,6 +1130,8 @@ final class AgentLoop {
     static boolean injectedRecently() { return android.os.SystemClock.uptimeMillis() - lastInjectAt < 800; }
 
     static String execute(JSONObject a, int[] wh, Context c, State st) {
+        if (McpToolsActivity.isOpenOn(BgDisplay.active ? BgDisplay.id : android.view.Display.DEFAULT_DISPLAY) && RemoteGuard.touches(a.optString("action")))
+            return "做不到：現在開著 Vertex 的「遠端 AI 能用的功能」，這一頁只有使用者自己能操作。請按返回離開，或請使用者自己改";
         lastInjectAt = android.os.SystemClock.uptimeMillis();
         String r;
         try {
@@ -1660,10 +1662,6 @@ final class AgentLoop {
         return execute(act, wh, c, st);
     }
 
-    private static final String[] SENSITIVE_LABELS = {"付款", "支付", "轉帳", "转账", "匯款", "汇款", "購買", "购买", "下單", "下单", "訂購", "刪除", "删除",
-            "清除全部", "安裝", "安装", "訂閱", "订阅", "傳送", "发送", "發送", "確認訂單",
-            "pay", "buy", "purchase", "send", "delete", "install", "subscribe", "transfer", "remove all", "checkout"};
-
     /**
      * 「collect」：自動往下捲、每捲一次讀一次元件清單，文字去重後一次回傳整份長列表（以前要 AI 一格一格滑，很費步數）。
      * max_pages（預設 8、最多 20）；until＝出現這段文字就停。只讀，不點任何東西。
@@ -1699,13 +1697,8 @@ final class AgentLoop {
         return sb.toString();
     }
 
-    /** 元件文字含敏感字（付款、刪除、傳送…）：元件清單裡標 ⚠。 */
-    static boolean isSensitiveLabel(String t) {
-        if (t == null || t.isEmpty()) return false;
-        String s = t.toLowerCase(java.util.Locale.ROOT);
-        for (String w : SENSITIVE_LABELS) if (s.contains(w)) return true;
-        return false;
-    }
+    /** 元件文字含敏感字（付款、刪除、傳送…）：元件清單裡標 ⚠。「待刪除」「安裝檔案」這種名詞不算（SensitiveGate）。 */
+    static boolean isSensitiveLabel(String t) { return SensitiveGate.hasWord(t); }
 
     /** 這次要點的元件名稱含敏感字、而且使用者的任務沒提到這個字：回那個元件名稱（要跳確認框）；沒有回 null。 */
     static String sensitiveLabel(JSONObject action, String task) {
@@ -1719,10 +1712,11 @@ final class AgentLoop {
         for (String l : labels) {
             if (l == null || l.isEmpty()) continue;
             if (isStatusLabel(l)) continue;   // 「謝小明, 17分鐘前傳送」這種是對話列表的時間／狀態文字，不是傳送按鈕
-            for (String w : SENSITIVE_LABELS) {
+            String words = SensitiveGate.strip(l);   // 「待刪除」「安裝檔案」這種名詞不算
+            for (String w : SensitiveGate.WORDS) {
                 boolean sendWord = w.equals("傳送") || w.equals("发送") || w.equals("發送") || w.equals("send");
                 if (sendWord && isMessageTask(task)) continue;   // 任務本來就是傳訊息：點「傳送」是任務要求的（要不要送出已經在 ask 問過使用者）
-                if (hit(l, w) && !hit(task, w)) return l;
+                if (hit(words, w) && !hit(task, w)) return l;
             }
         }
         return null;
