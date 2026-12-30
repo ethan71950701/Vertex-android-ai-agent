@@ -102,6 +102,7 @@ final class RemoteControl {
         TransferStore.log(c, String.format(L.t("「%s」遠端操作：%s"), who, what(name, a)));
         if ("list_apps".equals(name)) return McpServerCore.Result.ok(listApps(c));
         if ("run_task".equals(name)) return runTask(c, peer, who, a.optString("task").trim());
+        if ("run_termux".equals(name)) return termux(c, peer, who, a);
         if (PhoneFileOps.handles(name)) return changeFiles(c, peer, who, name, a);
         if ("list_files".equals(name) || "read_file".equals(name) || "find_files".equals(name)) return files(c, peer, who, name, a);
         if ("send_to_watch".equals(name)) return toWatch(c, a.optString("text").trim());
@@ -272,6 +273,17 @@ final class RemoteControl {
         }
     }
 
+    /** 在 Termux 執行命令。命令可以做任何事，看不出安不安全，所以每次都把完整命令給使用者看，沒有「不再問」。 */
+    private static McpServerCore.Result termux(Context c, String peer, String who, JSONObject a) {
+        String why = TermuxRun.notReady(c);
+        if (why != null) return McpServerCore.Result.fail(why);
+        String cmd = a.optString("command");
+        if (!ConfirmActivity.ask(c, String.format(L.t("「%s」要在 Termux 執行這條命令，看不懂就按「否」："), who) + "\n\n" + cmd)) return declined();
+        if (!on(c, peer)) return McpServerCore.Result.fail("Remote control was turned off on the phone.");
+        if (off(c).contains("run_termux")) return McpServerCore.switchedOff("run_termux");
+        return TermuxRun.run(c, cmd, a.optInt("timeout_s", TermuxRun.DEFAULT_S));
+    }
+
     /**
      * 改手機檔案（搬移、複製、建資料夾、寫文字檔、刪除）。先算好要做什麼、目的地在哪，再問使用者；
      * 刪除和覆寫每次都問，其他可以選「不再問」（10 分鐘，跟讀檔案的同意分開）。
@@ -400,6 +412,10 @@ final class RemoteControl {
             case "press_key": return name + " " + a.optString("key");
             case "move_file": case "copy_file": return name + " " + tail(a.optString("from")) + " → " + tail(a.optString("to"));
             case "create_folder": case "write_file": case "delete_file": return name + " " + tail(a.optString("path"));
+            case "run_termux": {
+                String t = a.optString("command").replace('\n', ' ');
+                return name + "：" + (t.length() > 100 ? t.substring(0, 100) + "…" : t);
+            }
             case "find_files": return name + " \"" + a.optString("query") + "\"";
             case "list_files": case "read_file": {
                 String p = a.optString("path");

@@ -6,7 +6,7 @@ import java.util.function.BiPredicate;
 
 /**
  * 遠端 AI（Claude 連接器、已配對電腦的 MCP）能用哪些工具：每個工具一個開關，兩種連線共用。
- * 關掉的工具不會列給 AI，硬叫也會被擋。會改檔案的預設關。純 Java（開關值從外面傳進來），畫面是 McpToolsActivity。
+ * 關掉的工具不會列給 AI，硬叫也會被擋。會改檔案的和終端命令預設關。純 Java（開關值從外面傳進來），畫面是 McpToolsActivity。
  * title／summary 存中文原文，顯示時才 L.t。send_to_watch 跟著「擴展」頁的手錶傳話走，不在這裡。
  */
 final class McpToolSet {
@@ -32,6 +32,8 @@ final class McpToolSet {
             new Item("create_folder", "list", "建立資料夾", "建立新的資料夾", false),
             new Item("write_file", "note", "寫文字檔", "新增文字檔、接在後面寫，或換掉內容。換掉內容每次都問，舊的會放進 Vertex_Trash", false),
             new Item("delete_file", "shield", "刪除（移到垃圾桶）", "每次都問。只會移到內部儲存空間的 Vertex_Trash 資料夾，要真的刪掉得自己清空", false)),
+        new Group("終端命令（預設關）",
+            new Item("run_termux", "monitor", "在 Termux 執行命令", "讓 AI 在 Termux 跑命令並看結果。每一條都會先把完整命令顯示給你，按「是」才執行", false)),
         new Group("看檔案",
             new Item("list_files", "list", "列出資料夾", "看資料夾裡有哪些檔案", true),
             new Item("find_files", "search", "找檔案", "用檔名找檔案", true),

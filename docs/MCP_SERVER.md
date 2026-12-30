@@ -35,7 +35,13 @@ PhoneAI-MCP.exe（windows-transfer/run_mcp.py → phoneai_transfer/mcp_bridge.py
 
 每個工具一個開關（`McpToolSet`、`McpToolsActivity`）：「設定 → 執行任務時 → 遠端 AI 能用的功能」，電腦和 Claude 連接器共用，偏好鍵 `mcp_tool_<名稱>`。關掉的工具不列進 `tools/list`，叫了也會被擋。`close_background` 跟著 `open_app`；`send_to_watch` 看「擴展」頁。`run_task` 是手機自己的 AI 在操作，不受 `tap` 等開關限制。加新工具要一起加進 `McpToolSet`（`McpToolSetTest` 會查）。
 
-沒開放：shell、API Key、設定。
+終端命令（2026-12-30，`TermuxRun`；預設關）：`run_termux`（`command` 最多 2000 字、`timeout_s` 1～600，預設 60）。走 Termux 官方 RUN_COMMAND 介面（`com.termux.app.RunCommandService`，結果用 PendingIntent 送回），以 Termux 自己的身分跑 `timeout … bash -c`。
+- 不用 Vertex 自己的 shell 或 root：那樣的命令讀得到 App 私有資料夾裡的 API Key。
+- 每次都顯示完整命令問使用者，沒有「不再問」；含看不見或會改變顯示順序的字元就拒絕。
+- 需要：Termux 0.109 以上、`com.termux.permission.RUN_COMMAND`、`~/.termux/termux.properties` 的 `allow-external-apps=true`（畫面上「設定 Termux」有步驟）。
+- Cloudflare 快速通道 100 秒就斷線，等確認加執行超過這個時間會拿不到結果；長命令用 ngrok。
+
+沒開放：root shell、API Key、設定。
 
 ## 安全
 1. 開關預設關；關著 `/v1/mcp` 回 403。只有配對過的電腦連得進來。

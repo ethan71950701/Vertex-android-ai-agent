@@ -30,9 +30,9 @@ public class McpToolSetTest {
         assertEquals(names(McpServerCore.tools()), s);
     }
 
-    @Test public void onlyFileChangingToolsAreOffByDefault() {
+    @Test public void onlyFileChangingAndTerminalToolsAreOffByDefault() {
         Set<String> off = McpToolSet.off((k, d) -> d);
-        for (String n : names(McpServerCore.tools())) assertEquals(n, PhoneFileOps.handles(n), off.contains(n));
+        for (String n : names(McpServerCore.tools())) assertEquals(n, PhoneFileOps.handles(n) || n.equals("run_termux"), off.contains(n));
         assertEquals(names(McpServerCore.tools()), McpToolSet.off((k, d) -> false));
         assertTrue(McpToolSet.off((k, d) -> true).isEmpty());
         assertTrue(McpToolSet.off((k, d) -> !k.equals("mcp_tool_open_app")).contains("close_background"));
@@ -64,6 +64,20 @@ public class McpToolSetTest {
         assertTrue(McpServerCore.checkArgs("write_file", new JSONObject().put("path", "a").put("text", "").put("mode", "x")).startsWith("mode"));
         assertEquals(null, McpServerCore.checkArgs("write_file", new JSONObject().put("path", "a").put("text", "x")));
         assertEquals("query is empty", McpServerCore.checkArgs("find_files", new JSONObject()));
+    }
+
+    @Test public void termuxCommandIsCheckedAndFormatted() throws Exception {
+        assertEquals(null, McpServerCore.checkArgs("run_termux", new JSONObject().put("command", "cd ~ && ls -la\n\techo 你好 😀").put("timeout_s", 600)));
+        assertEquals("command is empty", McpServerCore.checkArgs("run_termux", new JSONObject().put("command", " ")));
+        for (String s : new String[]{"ls \u202Etxt", "ls\u200B", "ls\r", "ls\u001B[2K", "a\u2028b"})   // 確認框上看不出來的字元
+            assertTrue(McpServerCore.checkArgs("run_termux", new JSONObject().put("command", s)).contains("invisible"));
+        for (Object t : new Object[]{0, 601, "5"}) assertTrue(McpServerCore.checkArgs("run_termux", new JSONObject().put("command", "ls").put("timeout_s", t)).startsWith("timeout_s"));
+        McpServerCore.Result ok = TermuxRun.format(0, "hi\nkey sk-ant-0123456789abcdefghij", "", 60);
+        assertFalse(ok.error);
+        assertTrue(ok.text.contains("hi") && !ok.text.contains("0123456789abcdefghij") && !ok.text.contains("stderr"));
+        assertTrue(TermuxRun.format(0, null, null, 60).text.contains("no output"));
+        McpServerCore.Result bad = TermuxRun.format(124, "", "x", 60);
+        assertTrue(bad.error && bad.text.contains("60 s limit") && bad.text.contains("--- stderr ---\nx"));
     }
 
     /** 標題與說明是顯示時才翻譯的，check_i18n.py 抓不到，在這裡查。 */

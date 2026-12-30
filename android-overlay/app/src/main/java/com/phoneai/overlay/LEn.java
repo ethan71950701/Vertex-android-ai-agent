@@ -2258,5 +2258,20 @@ final class LEn {
         m.put("接在檔案後面寫：", "Add to the end of:");
         m.put("新增檔案：", "New file:");
         m.put("內容（%d 個字）：", "Content (%d characters):");
+        m.put("終端命令（預設關）", "Terminal commands (off by default)");
+        m.put("在 Termux 執行命令", "Run commands in Termux");
+        m.put("讓 AI 在 Termux 跑命令並看結果。每一條都會先把完整命令顯示給你，按「是」才執行", "Lets the AI run commands in Termux and see the result. You see every full command first, and it runs only if you tap Yes");
+        m.put("「%s」要在 Termux 執行這條命令，看不懂就按「否」：", "\"%s\" wants to run this command in Termux. If you don't understand it, tap No:");
+        m.put("設定 Termux", "Set up Termux");
+        m.put("第一次用要做：允許權限，再到 Termux 貼一條設定命令", "Needed once: allow the permission, then paste one setup command into Termux");
+        m.put("這支手機沒有安裝 Termux。請先從 F-Droid 或 GitHub 安裝（Google Play 版可能不支援），打開一次，再回來設定。", "Termux isn't installed on this phone. Install it from F-Droid or GitHub (the Google Play version may not support this), open it once, then come back.");
+        m.put("1. 權限：已允許", "1. Permission: allowed");
+        m.put("1. 權限：還沒允許，按「允許權限」", "1. Permission: not allowed yet. Tap \"Allow permission\"");
+        m.put("2. 按「複製命令」，到 Termux 貼上執行一次，Termux 才會接受其他 App 的命令：", "2. Tap \"Copy command\" and run it once in Termux, so Termux accepts commands from other apps:");
+        m.put("這個設定對有 Termux 權限的 App 都有效。不想用了，把 ~/.termux/termux.properties 裡的那一行刪掉。", "This setting applies to every app that has the Termux permission. To undo it, delete that line from ~/.termux/termux.properties.");
+        m.put("複製命令", "Copy command");
+        m.put("已複製，到 Termux 貼上並按 Enter", "Copied. Paste it into Termux and press Enter");
+        m.put("允許權限", "Allow permission");
+        m.put("沒有允許。可以到「應用程式資訊 → 權限 → 其他權限」打開「在 Termux 執行命令」", "Not allowed. You can turn on \"Run commands in Termux environment\" under App info → Permissions → Additional permissions");
     }
 }
