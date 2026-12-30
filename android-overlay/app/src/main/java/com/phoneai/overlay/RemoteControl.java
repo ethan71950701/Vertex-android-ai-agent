@@ -121,7 +121,7 @@ final class RemoteControl {
         notice(c, peer, who, what(name, a));
         TransferStore.log(c, String.format(L.t("「%s」遠端操作：%s"), who, what(name, a)));
         if ("list_apps".equals(name)) return McpServerCore.Result.ok(listApps(c));
-        if ("run_task".equals(name)) return runTask(c, who, a.optString("task").trim());
+        if ("run_task".equals(name)) return runTask(c, peer, who, a.optString("task").trim());
         if (PhoneFileOps.handles(name)) return changeFiles(c, peer, who, name, a);
         if ("list_files".equals(name) || "read_file".equals(name) || "find_files".equals(name)) return files(c, peer, who, name, a);
         if ("send_to_watch".equals(name)) return toWatch(c, a.optString("text").trim());

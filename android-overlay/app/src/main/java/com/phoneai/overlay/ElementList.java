@@ -174,7 +174,7 @@ final class ElementList {
                     n.getBoundsInScreen(b);
                     if (!b.contains(px, py)) continue;
                     long area = (long) b.width() * b.height();
-                    if (n.isClickable() || n.isLongClickable() || n.isCheckable()) {
+                    if (n.isClickable() || n.isLongClickable() || n.isCheckable() || n.isEditable()) {
                         if (area <= bestArea) { bestArea = area; best = n; bestInList = inList; }   // 一樣大就取裡面那個：觸控是它收到
                     } else if (area <= textArea && !label(n).isEmpty()) { textArea = area; text = n; }
                     boolean list = inList || isList(n);
