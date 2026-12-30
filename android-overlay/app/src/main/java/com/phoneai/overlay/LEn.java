@@ -2206,9 +2206,9 @@ final class LEn {
         m.put("上面兩種連線能做什麼，一個一個開關：讀畫面、點擊、看檔案、搬移和刪除檔案…要不要在手機上先問你，也在這裡設定", "What the two connections above can do, each with its own switch: reading the screen, tapping, reading files, moving and deleting files… Whether the phone asks you first is set here too");
         m.put("手機上的確認", "Confirmations on the phone");
         m.put("不再詢問", "Don't ask again");
-        m.put("預設關。打開後，Claude 和已配對的電腦操作這支手機時都不再跳確認，包括付款、傳送、刪除、安裝、登入頁、銀行 App，還有看檔案和改檔案，要不要先問就看 Claude 那邊的設定。「做整個任務」和 Termux 命令還是會問；擋掉的資料夾、密碼檔和聊天資料庫一樣不給看", "Off by default. When on, the phone stops asking before Claude or a paired computer does something on it, including paying, sending, deleting, installing, login pages, banking apps, and reading or changing files. Whether you get asked is then up to the settings on Claude's side. \"Do a whole task\" and Termux commands still ask, and blocked folders, password files and chat databases stay off limits");
+        m.put("預設關。打開後，Claude 和已配對的電腦操作這支手機時都不再跳確認，包括付款、傳送、刪除、安裝、登入頁、銀行 App，還有看檔案、改檔案和 Termux 命令，要不要先問就看 Claude 那邊的設定。「做整個任務」還是會問；擋掉的資料夾、密碼檔和聊天資料庫一樣不給看", "Off by default. When on, the phone stops asking before Claude or a paired computer does something on it, including paying, sending, deleting, installing, login pages, banking apps, reading or changing files, and Termux commands. Whether you get asked is then up to the settings on Claude's side. \"Do a whole task\" still asks, and blocked folders, password files and chat databases stay off limits");
         m.put("手機不再跳確認？", "Stop asking on the phone?");
-        m.put("之後 Claude 按付款、傳送、刪除、安裝，或打開登入頁和銀行 App，手機都會直接做，不會先問你。隨時可以回來關掉。", "From now on, when Claude taps pay, send, delete or install, or opens login pages and banking apps, the phone just does it without asking you first. You can turn this off here at any time.");
+        m.put("之後 Claude 按付款、傳送、刪除、安裝，或打開登入頁和銀行 App，手機都會直接做，不會先問你。打開了「在 Termux 執行命令」的話，命令也會直接執行。隨時可以回來關掉。", "From now on, when Claude taps pay, send, delete or install, or opens login pages and banking apps, the phone just does it without asking you first. You can turn this off here at any time. If \"Run commands in Termux\" is on, commands run right away too.");
         m.put("打開", "Turn on");
         m.put("已開啟：遠端操作不再詢問", "Turned on: don't ask again for remote control");
         m.put("已關閉：遠端操作不再詢問", "Turned off: don't ask again for remote control");
@@ -2269,7 +2269,7 @@ final class LEn {
         m.put("內容（%d 個字）：", "Content (%d characters):");
         m.put("終端命令（預設關）", "Terminal commands (off by default)");
         m.put("在 Termux 執行命令", "Run commands in Termux");
-        m.put("讓 AI 在 Termux 跑命令並看結果。每一條都會先把完整命令顯示給你，按「是」才執行", "Lets the AI run commands in Termux and see the result. You see every full command first, and it runs only if you tap Yes");
+        m.put("讓 AI 在 Termux 跑命令並看結果。每一條都會先把完整命令顯示給你，按「是」才執行；開了「不再詢問」就直接執行", "Lets the AI run commands in Termux and see the result. You see every full command first, and it runs only if you tap Yes; with \"Don't ask again\" on, it runs right away");
         m.put("「%s」要在 Termux 執行這條命令，看不懂就按「否」：", "\"%s\" wants to run this command in Termux. If you don't understand it, tap No:");
         m.put("設定 Termux", "Set up Termux");
         m.put("第一次用要做：允許權限，再到 Termux 貼一條設定命令", "Needed once: allow the permission, then paste one setup command into Termux");

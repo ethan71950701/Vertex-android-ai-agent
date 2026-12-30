@@ -33,7 +33,7 @@ final class McpToolSet {
             new Item("write_file", "note", "寫文字檔", "新增文字檔、接在後面寫，或換掉內容。換掉內容每次都問，舊的會放進 Vertex_Trash", false),
             new Item("delete_file", "shield", "刪除（移到垃圾桶）", "每次都問。只會移到內部儲存空間的 Vertex_Trash 資料夾，要真的刪掉得自己清空", false)),
         new Group("終端命令（預設關）",
-            new Item("run_termux", "monitor", "在 Termux 執行命令", "讓 AI 在 Termux 跑命令並看結果。每一條都會先把完整命令顯示給你，按「是」才執行", false)),
+            new Item("run_termux", "monitor", "在 Termux 執行命令", "讓 AI 在 Termux 跑命令並看結果。每一條都會先把完整命令顯示給你，按「是」才執行；開了「不再詢問」就直接執行", false)),
         new Group("看檔案",
             new Item("list_files", "list", "列出資料夾", "看資料夾裡有哪些檔案", true),
             new Item("find_files", "search", "找檔案", "用檔名找檔案", true),

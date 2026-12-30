@@ -23,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * ③每次遠端動作都記進互傳紀錄，並跳一則通知，上面有「停止遠端操作」（直接關掉開關，正在跑的任務也停）。
  * ④受保護的 App（銀行、支付、密碼管理）與登入頁：先在手機上問；點到看起來敏感的按鈕（付款、傳送、刪除…）每次都問；
  * 輸入框有字時按 Enter（可能送出訊息）要問。確認框沒回應＝不同意。
- * 使用者可以在「遠端 AI 能用的功能」打開「不再詢問」（預設關）：④和改檔案的確認都不跳，直接做；run_task 和 run_termux 照樣問，擋掉的檔案照樣擋。
+ * 使用者可以在「遠端 AI 能用的功能」打開「不再詢問」（預設關）：④和改檔案的確認都不跳，直接做；run_task 照樣問，擋掉的檔案照樣擋。
  * Claude 連接器（ClaudeConnector／ConnectorServer，經通道從網路連進來、OAuth 驗證）也走這裡，對方編號是 CONNECTOR，
  * 開關、停止鍵與同意紀錄跟電腦的分開，確認規則完全一樣。
  */
@@ -295,12 +295,12 @@ final class RemoteControl {
         }
     }
 
-    /** 在 Termux 執行命令。命令可以做任何事，看不出安不安全，所以每次都把完整命令給使用者看，沒有「不再問」；總開關「不再詢問」也不管這裡（刻意直接用 ConfirmActivity.ask）。 */
+    /** 在 Termux 執行命令。命令可以做任何事，看不出安不安全，所以每次都把完整命令給使用者看，沒有「不再問 10 分鐘」；總開關「不再詢問」開著就直接執行（使用者 2026-12-30 選的）。 */
     private static McpServerCore.Result termux(Context c, String peer, String who, JSONObject a) {
         String why = TermuxRun.notReady(c);
         if (why != null) return McpServerCore.Result.fail(why);
         String cmd = a.optString("command");
-        if (!ConfirmActivity.ask(c, String.format(L.t("「%s」要在 Termux 執行這條命令，看不懂就按「否」："), who) + "\n\n" + cmd)) return declined();
+        if (!ask(c, String.format(L.t("「%s」要在 Termux 執行這條命令，看不懂就按「否」："), who) + "\n\n" + cmd)) return declined();
         if (!on(c, peer)) return McpServerCore.Result.fail("Remote control was turned off on the phone.");
         if (off(c).contains("run_termux")) return McpServerCore.switchedOff("run_termux");
         return TermuxRun.run(c, cmd, a.optInt("timeout_s", TermuxRun.DEFAULT_S));

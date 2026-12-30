@@ -37,7 +37,7 @@ PhoneAI-MCP.exe（windows-transfer/run_mcp.py → phoneai_transfer/mcp_bridge.py
 
 終端命令（2026-12-30，`TermuxRun`；預設關）：`run_termux`（`command` 最多 2000 字、`timeout_s` 1～600，預設 60）。走 Termux 官方 RUN_COMMAND 介面（`com.termux.app.RunCommandService`，結果用 PendingIntent 送回），以 Termux 自己的身分跑 `timeout … bash -c`。
 - 不用 Vertex 自己的 shell 或 root：那樣的命令讀得到 App 私有資料夾裡的 API Key。
-- 每次都顯示完整命令問使用者，沒有「不再問」；含看不見或會改變顯示順序的字元就拒絕。
+- 每次都顯示完整命令問使用者，沒有 10 分鐘「不再問」，但總開關「不再詢問」開著就直接執行；含看不見或會改變顯示順序的字元就拒絕。
 - 需要：Termux 0.109 以上、`com.termux.permission.RUN_COMMAND`、`~/.termux/termux.properties` 的 `allow-external-apps=true`（畫面上「設定 Termux」有步驟）。
 - Cloudflare 快速通道 100 秒就斷線，等確認加執行超過這個時間會拿不到結果；長命令用 ngrok。
 
@@ -52,7 +52,7 @@ PhoneAI-MCP.exe（windows-transfer/run_mcp.py → phoneai_transfer/mcp_bridge.py
    - 輸入框有字時 `press_key enter`（可能送出訊息）：問（可選 10 分鐘不再問）。
    - `open_app` 開受保護的 App：問。
    - `run_task` 照自動操作原本的規則問。
-   - 「不再詢問」（`mcp_never_ask`，預設關，在「遠端 AI 能用的功能」最上面）：打開後以上除了 `run_task` 都不問（`run_termux` 也照樣問），改檔案也不問；`screen_read` 的標記會改成提醒 Claude 手機不會問。只有使用者能打開：那一頁在哪個螢幕上開著，`AgentLoop.execute` 就不在那個螢幕執行任何觸控和打字（遠端、`run_task`、手機自己的 AI 都一樣），打開時的對話框也擋掉剛注入的觸控。擋掉的檔案、連接器登入、App 自己的「背景螢幕不開銀行 App」不受影響。
+   - 「不再詢問」（`mcp_never_ask`，預設關，在「遠端 AI 能用的功能」最上面）：打開後以上除了 `run_task` 都不問（包括 `run_termux`，使用者 2026-12-30 選的），改檔案也不問；`screen_read` 的標記會改成提醒 Claude 手機不會問。只有使用者能打開：那一頁在哪個螢幕上開著，`AgentLoop.execute` 就不在那個螢幕執行任何觸控和打字（遠端、`run_task`、手機自己的 AI 都一樣），打開時的對話框也擋掉剛注入的觸控。擋掉的檔案、連接器登入、App 自己的「背景螢幕不開銀行 App」不受影響。
 4. 跟手機上的自動操作共用同一道門（`AgentLoop.GATE`）：手機正在自動操作時遠端動作回「忙碌」。
 5. 參數檢查在 `McpServerCore.checkArgs`（座標範圍、按鍵白名單、文字長度），不合法的不會送到執行函式。
 
