@@ -180,7 +180,7 @@ final class ConnectorLogs {
         return l;
     }
 
-    private static String ngrokToken(Context c) {
+    static String ngrokToken(Context c) {
         try { return c.getSharedPreferences("ngrok", Context.MODE_PRIVATE).getString("authtoken", null); } catch (Throwable e) { return null; }
     }
 

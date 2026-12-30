@@ -81,7 +81,7 @@ public class McpToolsActivity extends Activity {
         if (AgentLoop.injectedRecently()) return;   // 剛剛的觸控可能是 AI 送的
         ConfirmActivity.guardButtons(new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle(L.t("手機不再跳確認？"))
-                .setMessage(L.t("之後 Claude 按付款、傳送、刪除、安裝，或打開登入頁和銀行 App，手機都會直接做，不會先問你。打開了「在 Termux 執行命令」的話，命令也會直接執行。隨時可以回來關掉。"))
+                .setMessage(L.t("之後 Claude 按付款、傳送、刪除、安裝，或打開登入頁和銀行 App，手機都會直接做，不會先問你。打開了終端命令的話，命令（包括 root）也會直接執行。隨時可以回來關掉。"))
                 .setNegativeButton(L.t("取消"), null)
                 .setPositiveButton(L.t("打開"), (d, w) -> { RemoteControl.setNeverAsk(this, true); v.setChecked(true); })
                 .show());
@@ -104,7 +104,7 @@ public class McpToolsActivity extends Activity {
             }));
         }
         Ui.section(this, box, L.t("手機上的確認"));
-        Ui.switchRow(this, box, 0, 1, "shield", L.t("不再詢問"), L.t("預設關。打開後，Claude 和已配對的電腦操作這支手機時都不再跳確認，包括付款、傳送、刪除、安裝、登入頁、銀行 App，還有看檔案、改檔案和 Termux 命令，要不要先問就看 Claude 那邊的設定。「做整個任務」還是會問；擋掉的資料夾、密碼檔和聊天資料庫一樣不給看"),
+        Ui.switchRow(this, box, 0, 1, "shield", L.t("不再詢問"), L.t("預設關。打開後，Claude 和已配對的電腦操作這支手機時都不再跳確認，包括付款、傳送、刪除、安裝、登入頁、銀行 App，還有看檔案、改檔案和終端命令，要不要先問就看 Claude 那邊的設定。「做整個任務」還是會問；擋掉的資料夾、密碼檔和聊天資料庫一樣不給看"),
                 RemoteControl.neverAsk(this), this::neverAskChanged);
         final android.content.SharedPreferences cfg = getSharedPreferences("cfg", MODE_PRIVATE);
         for (McpToolSet.Group g : McpToolSet.GROUPS) {

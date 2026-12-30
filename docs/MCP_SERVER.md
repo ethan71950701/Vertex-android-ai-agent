@@ -33,15 +33,16 @@ PhoneAI-MCP.exe（windows-transfer/run_mcp.py → phoneai_transfer/mcp_bridge.py
 - 從不蓋掉已有的檔案。刪除和 `overwrite_file` 都是把舊的搬到 `/sdcard/Vertex_Trash/時間/原本的路徑`，只有使用者自己能清空。
 - 先算好目的地（`plan`）再在手機上問：刪除、`overwrite_file` 每次都問；搬移、改名不問（使用者 2026-12-30 要的；搬進 `Vertex_Trash` 等於刪除，照樣問）；其他可選「不再問」10 分鐘，跟看檔案的同意分開。
 
-每個工具一個開關（`McpToolSet`、`McpToolsActivity`）：「設定 → 執行任務時 → 遠端 AI 能用的功能」，電腦和 Claude 連接器共用，偏好鍵 `mcp_tool_<名稱>`。關掉的工具不列進 `tools/list`，叫了也會被擋。`close_background` 跟著 `open_app`；`send_to_watch` 看「擴展」頁。`run_task` 是手機自己的 AI 在操作，不受 `tap` 等開關限制。加新工具要一起加進 `McpToolSet`（`McpToolSetTest` 會查）。
+每個工具一個開關（`McpToolSet`、`McpToolsActivity`）：「設定 → 執行任務時 → 遠端 AI 能用的功能」，電腦和 Claude 連接器共用，偏好鍵 `mcp_tool_<名稱>`。關掉的工具不列進 `tools/list`，叫了也會被擋。`close_background` 跟著 `open_app`；`send_to_watch` 看「擴展」頁。`run_task` 是手機自己的 AI 在操作，不受 `tap` 等開關限制。標記：`readOnlyHint`／`destructiveHint` 照實際行為標，平台會照它分組。加新工具要一起加進 `McpToolSet`（`McpToolSetTest` 會查）。
 
 終端命令（2026-12-30，`TermuxRun`；預設關）：`run_termux`（`command` 最多 2000 字、`timeout_s` 1～600，預設 60）。走 Termux 官方 RUN_COMMAND 介面（`com.termux.app.RunCommandService`，結果用 PendingIntent 送回），以 Termux 自己的身分跑 `timeout … bash -c`。
-- 不用 Vertex 自己的 shell 或 root：那樣的命令讀得到 App 私有資料夾裡的 API Key。
+- 終端分成三個工具（使用者 2026-12-30 選的，平台上才能各自開關），`ShellRun` 做另外兩個：`run_adb`（adb 身分，優先走 Shizuku，沒有就用 root 降成 uid 2000；執行前核對身分，讀不到 API Key）、`run_root`（root，讀得到 API Key；輸出裡剛好出現的金鑰原文會遮住，但擋不住刻意換編碼）。都預設關，確認規則跟 `run_termux` 一樣。
+- `run_adb`／`run_root` 能模擬點擊、`run_root` 能改偏好設定，等於不受其他開關限制（畫面上有寫）；「遠端 AI 能用的功能」那一頁開著時不執行。
 - 每次都顯示完整命令問使用者，沒有 10 分鐘「不再問」，但總開關「不再詢問」開著就直接執行；含看不見或會改變顯示順序的字元就拒絕。
 - 需要：Termux 0.109 以上、`com.termux.permission.RUN_COMMAND`、`~/.termux/termux.properties` 的 `allow-external-apps=true`（畫面上「設定 Termux」有步驟）。
 - Cloudflare 快速通道 100 秒就斷線，等確認加執行超過這個時間會拿不到結果；長命令用 ngrok。
 
-沒開放：root shell、API Key、設定。
+沒有專門的工具：API Key、Vertex 的設定（但打開 `run_root` 就碰得到）。
 
 ## 安全
 1. 開關預設關；關著 `/v1/mcp` 回 403。只有配對過的電腦連得進來。

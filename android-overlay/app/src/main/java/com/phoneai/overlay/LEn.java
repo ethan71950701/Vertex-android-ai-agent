@@ -2206,9 +2206,9 @@ final class LEn {
         m.put("上面兩種連線能做什麼，一個一個開關：讀畫面、點擊、看檔案、搬移和刪除檔案…要不要在手機上先問你，也在這裡設定", "What the two connections above can do, each with its own switch: reading the screen, tapping, reading files, moving and deleting files… Whether the phone asks you first is set here too");
         m.put("手機上的確認", "Confirmations on the phone");
         m.put("不再詢問", "Don't ask again");
-        m.put("預設關。打開後，Claude 和已配對的電腦操作這支手機時都不再跳確認，包括付款、傳送、刪除、安裝、登入頁、銀行 App，還有看檔案、改檔案和 Termux 命令，要不要先問就看 Claude 那邊的設定。「做整個任務」還是會問；擋掉的資料夾、密碼檔和聊天資料庫一樣不給看", "Off by default. When on, the phone stops asking before Claude or a paired computer does something on it, including paying, sending, deleting, installing, login pages, banking apps, reading or changing files, and Termux commands. Whether you get asked is then up to the settings on Claude's side. \"Do a whole task\" still asks, and blocked folders, password files and chat databases stay off limits");
+        m.put("預設關。打開後，Claude 和已配對的電腦操作這支手機時都不再跳確認，包括付款、傳送、刪除、安裝、登入頁、銀行 App，還有看檔案、改檔案和終端命令，要不要先問就看 Claude 那邊的設定。「做整個任務」還是會問；擋掉的資料夾、密碼檔和聊天資料庫一樣不給看", "Off by default. When on, the phone stops asking before Claude or a paired computer does something on it, including paying, sending, deleting, installing, login pages, banking apps, reading or changing files, and terminal commands. Whether you get asked is then up to the settings on Claude's side. \"Do a whole task\" still asks, and blocked folders, password files and chat databases stay off limits");
         m.put("手機不再跳確認？", "Stop asking on the phone?");
-        m.put("之後 Claude 按付款、傳送、刪除、安裝，或打開登入頁和銀行 App，手機都會直接做，不會先問你。打開了「在 Termux 執行命令」的話，命令也會直接執行。隨時可以回來關掉。", "From now on, when Claude taps pay, send, delete or install, or opens login pages and banking apps, the phone just does it without asking you first. You can turn this off here at any time. If \"Run commands in Termux\" is on, commands run right away too.");
+        m.put("之後 Claude 按付款、傳送、刪除、安裝，或打開登入頁和銀行 App，手機都會直接做，不會先問你。打開了終端命令的話，命令（包括 root）也會直接執行。隨時可以回來關掉。", "From now on, when Claude taps pay, send, delete or install, or opens login pages and banking apps, the phone just does it without asking you first. You can turn this off here at any time. If terminal commands are on, they run right away too, including root.");
         m.put("打開", "Turn on");
         m.put("已開啟：遠端操作不再詢問", "Turned on: don't ask again for remote control");
         m.put("已關閉：遠端操作不再詢問", "Turned off: don't ask again for remote control");
@@ -2286,5 +2286,11 @@ final class LEn {
         m.put("在已有的文字檔最後面加內容，原本的內容不變", "Adds to the end of an existing text file; what's there stays the same");
         m.put("換掉文字檔內容", "Replace text files");
         m.put("換掉整個檔案的內容。每次都問，舊的會放進 Vertex_Trash", "Replaces the whole file. Asks every time and keeps the old version in Vertex_Trash");
+        m.put("用 ADB 權限執行命令", "Run commands with ADB access");
+        m.put("能改系統設定、管理 App，也能模擬點擊，等於不受下面幾個開關限制。讀不到 API Key。要 Shizuku 或 root", "Can change system settings, manage apps and simulate taps, so the switches below don't limit it. Can't read API keys. Needs Shizuku or root");
+        m.put("用 root 執行命令", "Run commands as root");
+        m.put("最危險：能改掉或弄壞任何東西，也讀得到 Vertex 存的 API Key 和其他 App 的資料，還能改這一頁的開關。只在需要時打開", "Most dangerous: it can change or break anything, read the API keys saved in Vertex and other apps' data, and even change the switches on this page. Turn it on only when you need it");
+        m.put("「%s」要用 root 執行這條命令。root 可以改掉或弄壞任何東西，看不懂就按「否」：", "\"%s\" wants to run this command as root. Root can change or break anything. If you don't understand it, tap No:");
+        m.put("「%s」要用 ADB 權限執行這條命令，看不懂就按「否」：", "\"%s\" wants to run this command with ADB access. If you don't understand it, tap No:");
     }
 }

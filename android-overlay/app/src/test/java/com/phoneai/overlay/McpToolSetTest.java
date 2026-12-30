@@ -32,7 +32,7 @@ public class McpToolSetTest {
 
     @Test public void onlyFileChangingAndTerminalToolsAreOffByDefault() {
         Set<String> off = McpToolSet.off((k, d) -> d);
-        for (String n : names(McpServerCore.tools())) assertEquals(n, PhoneFileOps.handles(n) || n.equals("run_termux"), off.contains(n));
+        for (String n : names(McpServerCore.tools())) assertEquals(n, PhoneFileOps.handles(n) || java.util.Arrays.asList("run_termux", "run_adb", "run_root").contains(n), off.contains(n));
         assertEquals(names(McpServerCore.tools()), McpToolSet.off((k, d) -> false));
         assertTrue(McpToolSet.off((k, d) -> true).isEmpty());
         assertTrue(McpToolSet.off((k, d) -> !k.equals("mcp_tool_open_app")).contains("close_background"));
@@ -79,7 +79,7 @@ public class McpToolSetTest {
             assertFalse(h.optBoolean("readOnlyHint") && h.optBoolean("destructiveHint"));
             if (h.optBoolean("destructiveHint")) destructive.add(t.optJSONObject(i).optString("name"));
         }
-        assertEquals(new HashSet<>(java.util.Arrays.asList("tap", "long_press", "swipe", "type_text", "press_key", "run_task", "overwrite_file", "delete_file", "run_termux")), destructive);
+        assertEquals(new HashSet<>(java.util.Arrays.asList("tap", "long_press", "swipe", "type_text", "press_key", "run_task", "overwrite_file", "delete_file", "run_termux", "run_adb", "run_root")), destructive);
     }
 
     @Test public void termuxCommandIsCheckedAndFormatted() throws Exception {
@@ -95,6 +95,22 @@ public class McpToolSetTest {
         McpServerCore.Result bad = TermuxRun.format(124, "", "x", 60);
         assertTrue(bad.error && bad.text.contains("60 s limit") && bad.text.contains("--- stderr ---\nx"));
     }
+
+    @Test public void shellWrapperKeepsTheCommandIntactAndChecksTheUser() throws Exception {
+        String uid = out(new ProcessBuilder("id", "-u")).trim();
+        String cmd = "printf '%s|' \"it's\" '$HOME' \"a\\\\b\"; echo err >&2\necho 二; exit 3";
+        Process p = new ProcessBuilder("sh", "-c", ShellRun.wrap(Integer.parseInt(uid), cmd, 5)).start();
+        String o = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(3, p.waitFor());
+        assertEquals("it's|$HOME|a\\b|err\n二\n", o);
+        p = new ProcessBuilder("sh", "-c", ShellRun.wrap(Integer.parseInt(uid) + 1, "echo no", 5)).start();   // 身分不對：不執行
+        assertEquals("", new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(97, p.waitFor());
+        p = new ProcessBuilder("sh", "-c", ShellRun.wrap(Integer.parseInt(uid), "sleep 9", 1)).start();
+        assertEquals(124, p.waitFor());
+    }
+
+    private static String out(ProcessBuilder b) throws Exception { return new String(b.start().getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8); }
 
     /** 標題與說明是顯示時才翻譯的，check_i18n.py 抓不到，在這裡查。 */
     @Test public void titlesHaveEnglish() {

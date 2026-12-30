@@ -47,7 +47,7 @@ final class ShizukuBackend {
         } catch (Throwable ignored) { }
     }
 
-    private static Process start(String[] cmd) throws Exception {
+    static Process start(String[] cmd) throws Exception {
         if (newProcess == null) {
             newProcess = Shizuku.class.getDeclaredMethod("newProcess", String[].class, String[].class, String.class);
             newProcess.setAccessible(true);

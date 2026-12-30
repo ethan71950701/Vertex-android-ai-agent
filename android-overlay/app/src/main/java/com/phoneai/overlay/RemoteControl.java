@@ -122,7 +122,7 @@ final class RemoteControl {
         TransferStore.log(c, String.format(L.t("「%s」遠端操作：%s"), who, what(name, a)));
         if ("list_apps".equals(name)) return McpServerCore.Result.ok(listApps(c));
         if ("run_task".equals(name)) return runTask(c, peer, who, a.optString("task").trim());
-        if ("run_termux".equals(name)) return termux(c, peer, who, a);
+        if ("run_termux".equals(name) || "run_adb".equals(name) || "run_root".equals(name)) return terminal(c, peer, who, name, a);
         if (PhoneFileOps.handles(name)) return changeFiles(c, peer, who, name, a);
         if ("list_files".equals(name) || "read_file".equals(name) || "find_files".equals(name)) return files(c, peer, who, name, a);
         if ("send_to_watch".equals(name)) return toWatch(c, a.optString("text").trim());
@@ -295,15 +295,24 @@ final class RemoteControl {
         }
     }
 
-    /** 在 Termux 執行命令。命令可以做任何事，看不出安不安全，所以每次都把完整命令給使用者看，沒有「不再問 10 分鐘」；總開關「不再詢問」開著就直接執行（使用者 2026-12-30 選的）。 */
-    private static McpServerCore.Result termux(Context c, String peer, String who, JSONObject a) {
-        String why = TermuxRun.notReady(c);
+    /**
+     * 執行終端命令（Termux、adb 身分、root 各一個工具）。命令可以做任何事，看不出安不安全，所以每次都把完整命令給使用者看，
+     * 沒有「不再問 10 分鐘」；總開關「不再詢問」開著就直接執行（使用者 2026-12-30 選的）。
+     */
+    private static McpServerCore.Result terminal(Context c, String peer, String who, String name, JSONObject a) {
+        boolean termux = "run_termux".equals(name), root = "run_root".equals(name);
+        String why = termux ? TermuxRun.notReady(c) : ShellRun.notReady(root);
         if (why != null) return McpServerCore.Result.fail(why);
         String cmd = a.optString("command");
-        if (!ask(c, String.format(L.t("「%s」要在 Termux 執行這條命令，看不懂就按「否」："), who) + "\n\n" + cmd)) return declined();
+        String msg = termux ? L.t("「%s」要在 Termux 執行這條命令，看不懂就按「否」：") : root ? L.t("「%s」要用 root 執行這條命令。root 可以改掉或弄壞任何東西，看不懂就按「否」：")
+                : L.t("「%s」要用 ADB 權限執行這條命令，看不懂就按「否」：");
+        if (!ask(c, String.format(msg, who) + "\n\n" + cmd)) return declined();
         if (!on(c, peer)) return McpServerCore.Result.fail("Remote control was turned off on the phone.");
-        if (off(c).contains("run_termux")) return McpServerCore.switchedOff("run_termux");
-        return TermuxRun.run(c, cmd, a.optInt("timeout_s", TermuxRun.DEFAULT_S));
+        if (off(c).contains(name)) return McpServerCore.switchedOff(name);
+        if (!termux && McpToolsActivity.isOpenOn(android.view.Display.DEFAULT_DISPLAY))   // adb／root 的 input 命令可以點畫面：這一頁只有使用者能改
+            return McpServerCore.Result.fail("Not run: the user has the \"Features the remote AI can use\" page open, and only the user may act there. Try again after they leave it.");
+        int s = a.optInt("timeout_s", TermuxRun.DEFAULT_S);
+        return termux ? TermuxRun.run(c, cmd, s) : ShellRun.run(c, root, cmd, s);
     }
 
     /**
@@ -435,7 +444,7 @@ final class RemoteControl {
             case "press_key": return name + " " + a.optString("key");
             case "move_file": case "copy_file": return name + " " + tail(a.optString("from")) + " → " + tail(a.optString("to"));
             case "create_folder": case "write_file": case "append_file": case "overwrite_file": case "delete_file": return name + " " + tail(a.optString("path"));
-            case "run_termux": {
+            case "run_termux": case "run_adb": case "run_root": {
                 String t = a.optString("command").replace('\n', ' ');
                 return name + "：" + (t.length() > 100 ? t.substring(0, 100) + "…" : t);
             }
