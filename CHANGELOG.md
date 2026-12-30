@@ -5,6 +5,8 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+## 1.0.2010
+
 - 遠端 AI 的功能依權限拆得更細，在手機和 Claude 的連接器設定裡都能各自開關：終端命令分成 Termux、ADB、root 三個（後兩個是新的，預設關；root 讀得到 Vertex 存的 API Key，只在需要時打開），寫檔案分成新增、接在後面寫、換掉內容三個｜Remote AI features are split by permission, so you can switch each one on the phone and in Claude's connector settings: terminal commands are now three tools, Termux, ADB and root (the last two are new and off by default; root can read the API keys saved in Vertex, so turn it on only when needed), and writing files is now create, add to the end, and replace
 
 ## 1.0.2009
