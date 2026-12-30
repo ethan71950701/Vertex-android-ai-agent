@@ -148,6 +148,19 @@ public class PhoneFileOpsTest {
         assertArrayEquals(new String[]{"n.txt"}, new File(root, "Notes").list());   // 沒留下暫存檔
     }
 
+    @Test public void eachWriteToolDoesOnlyItsOwnJob() throws Exception {
+        assertEquals("write_file/create", PhoneFileOps.opOf("write_file") + "/" + PhoneFileOps.modeOf("write_file"));
+        assertEquals("write_file/append", PhoneFileOps.opOf("append_file") + "/" + PhoneFileOps.modeOf("append_file"));
+        assertEquals("write_file/overwrite", PhoneFileOps.opOf("overwrite_file") + "/" + PhoneFileOps.modeOf("overwrite_file"));
+        assertNotNull(write("new.txt", "x", "append").error);      // 接寫和覆寫不能拿來建新檔
+        assertNotNull(write("new.txt", "x", "overwrite").error);
+        File f = put("gone.txt", "x");
+        PhoneFileOps.Plan p = write("gone.txt", "y", "append");
+        assertTrue(f.delete());                                     // 等同意的時候檔案不見了
+        assertTrue(PhoneFileOps.run(p).error);
+        assertFalse(has("gone.txt"));
+    }
+
     @Test public void writeRefusesNonTextAndOtherEncodings() throws Exception {
         put("p.jpg", "notreally");
         Files.write(new File(root, "b.bin").toPath(), new byte[]{0, 1, 2, 3});

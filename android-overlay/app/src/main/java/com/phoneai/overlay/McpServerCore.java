@@ -100,12 +100,12 @@ final class McpServerCore {
                     fromTo(), new String[]{"from", "to"}, false));
             a.put(tool("create_folder", "Create a folder (and missing parent folders) in the phone's shared storage. move_file and copy_file already create missing folders. The phone asks the user first.",
                     obj().put("path", str("New folder, e.g. /sdcard/Documents/School")), new String[]{"path"}, false));
-            a.put(tool("write_file", "Write a UTF-8 text file in the phone's shared storage. The phone asks the user first; for overwrite it asks every time and keeps the old version in Vertex_Trash.",
-                    obj().put("path", str("File path, e.g. /sdcard/Documents/notes.txt"))
-                         .put("text", str("Text to write, max 60000 characters"))
-                         .put("mode", new JSONObject().put("type", "string").put("enum", new JSONArray().put("create").put("append").put("overwrite"))
-                                 .put("description", "create (default) fails if the file exists; append adds to the end; overwrite replaces the content")),
-                    new String[]{"path", "text"}, false));
+            a.put(tool("write_file", "Create a new UTF-8 text file in the phone's shared storage. Fails if the file already exists. The phone asks the user first.",
+                    pathText(), new String[]{"path", "text"}, false));
+            a.put(tool("append_file", "Add text to the end of an existing UTF-8 text file in the phone's shared storage. The phone asks the user first.",
+                    pathText(), new String[]{"path", "text"}, false));
+            a.put(tool("overwrite_file", "Replace the whole content of an existing text file in the phone's shared storage. The phone asks the user every time; the old version is kept in Vertex_Trash.",
+                    pathText(), new String[]{"path", "text"}, false));
             a.put(tool("delete_file", "Delete a file or folder by moving it to /sdcard/Vertex_Trash (the user can restore it; it still uses space until the user empties that folder). The phone asks the user every time.",
                     obj().put("path", str("File or folder to delete")), new String[]{"path"}, false));
             a.put(tool("run_termux", "Run a bash command in the Termux app on the phone and return its exit code and output. Runs as Termux's own user in its home folder, not as root; every call is a new shell, so use cd inside the command. Not interactive (no input, no editors). Shared storage is under ~/storage if the user has set it up. The phone shows the full command and the user approves every call, so combine related steps into one clear command. If the user has turned confirmations off, it runs right away: then get the user's OK in the chat before anything that deletes, overwrites, installs or sends data.",
@@ -236,13 +236,12 @@ final class McpServerCore {
             }
             case "create_folder": case "delete_file":
                 return text(a, "path", 500);
-            case "write_file": {
+            case "write_file": case "append_file": case "overwrite_file": {
                 String p = text(a, "path", 500);
                 if (p != null) return p;
                 if (!(a.opt("text") instanceof String)) return "text must be a string";
-                if (a.optString("text").length() > 60000) return "text too long (max 60000); write the rest with mode append";
-                Object m = a.opt("mode");
-                return m == null || "create".equals(m) || "append".equals(m) || "overwrite".equals(m) ? null : "mode must be create, append or overwrite";
+                if (a.optString("text").length() > 60000) return "text too long (max 60000); write the rest with append_file";
+                return name.equals("write_file") && a.has("mode") && !"create".equals(a.opt("mode")) ? "write_file only creates new files; use append_file or overwrite_file" : null;
             }
             case "list_files": case "read_file": {
                 Object p = a.opt("path");
@@ -311,12 +310,16 @@ final class McpServerCore {
         }
     }
 
+    /** 會改東西、但不會弄掉原本內容的工具：Claude 之類的平台會跟「可能弄壞東西」的分開列。 */
+    private static final Set<String> MILD = new java.util.HashSet<>(java.util.Arrays.asList("open_app", "close_background", "send_to_watch",
+            "move_file", "copy_file", "create_folder", "write_file", "append_file"));
+
     private static JSONObject tool(String name, String desc, JSONObject props, String[] required, boolean readOnly) throws Exception {
         JSONArray req = new JSONArray();
         for (String r : required) req.put(r);
         return new JSONObject().put("name", name).put("description", desc)
                 .put("inputSchema", new JSONObject().put("type", "object").put("properties", props).put("required", req))
-                .put("annotations", new JSONObject().put("readOnlyHint", readOnly).put("destructiveHint", !readOnly));
+                .put("annotations", new JSONObject().put("readOnlyHint", readOnly).put("destructiveHint", !readOnly && !MILD.contains(name)));
     }
 
     private static JSONObject obj() { return new JSONObject(); }
@@ -326,6 +329,10 @@ final class McpServerCore {
     private static JSONObject fromTo() throws Exception {
         return obj().put("from", str("The file or folder, e.g. /sdcard/Download/a.pdf"))
                 .put("to", str("An existing folder (keeps the name), a path ending in / (that folder is created if missing), or a full new path (can also rename)"));
+    }
+
+    private static JSONObject pathText() throws Exception {
+        return obj().put("path", str("File path, e.g. /sdcard/Documents/notes.txt")).put("text", str("Text to write, max 60000 characters"));
     }
 
     private static JSONObject num(String d) throws Exception { return new JSONObject().put("type", "number").put("description", d); }

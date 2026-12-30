@@ -314,7 +314,7 @@ final class RemoteControl {
         if (!TransferStore.hasAllFiles())
             return McpServerCore.Result.fail("Vertex doesn't have the \"All files access\" permission yet. Ask the user to allow it on the phone (Settings → Apps → Vertex → All files access), then try again.");
         java.io.File root = TransferStore.root();
-        PhoneFileOps.Plan p = PhoneFileOps.plan(root, name, a.optString("from"), a.optString("to"), a.optString("path"), a.optString("text"), a.optString("mode", "create"));
+        PhoneFileOps.Plan p = PhoneFileOps.plan(root, PhoneFileOps.opOf(name), a.optString("from"), a.optString("to"), a.optString("path"), a.optString("text"), PhoneFileOps.modeOf(name));
         if (p.error != null) return McpServerCore.Result.fail("Error: " + p.error);
         String msg = String.format(L.t("「%s」想改這支手機的檔案。"), who) + "\n\n" + describe(root, p);
         if ("delete_file".equals(name) || p.replaces || p.toTrash()) {
@@ -347,7 +347,7 @@ final class RemoteControl {
             case "delete_file": return L.t("刪除（移到 Vertex_Trash，救得回來）：") + "\n" + src;
             default: {
                 String head = p.text.length() > 120 ? p.text.substring(0, 120) + "…" : p.text;
-                String what = p.replaces ? L.t("換掉整個檔案的內容（舊的放進 Vertex_Trash）：") : p.append && p.dst.exists() ? L.t("接在檔案後面寫：") : L.t("新增檔案：");
+                String what = p.replaces ? L.t("換掉整個檔案的內容（舊的放進 Vertex_Trash）：") : p.append ? L.t("接在檔案後面寫：") : L.t("新增檔案：");
                 return what + "\n" + dst + "\n" + String.format(L.t("內容（%d 個字）："), p.text.length()) + "\n" + head;
             }
         }
@@ -434,7 +434,7 @@ final class RemoteControl {
             case "type_text": return name + "（" + a.optString("text").length() + L.t(" 個字") + "）";
             case "press_key": return name + " " + a.optString("key");
             case "move_file": case "copy_file": return name + " " + tail(a.optString("from")) + " → " + tail(a.optString("to"));
-            case "create_folder": case "write_file": case "delete_file": return name + " " + tail(a.optString("path"));
+            case "create_folder": case "write_file": case "append_file": case "overwrite_file": case "delete_file": return name + " " + tail(a.optString("path"));
             case "run_termux": {
                 String t = a.optString("command").replace('\n', ' ');
                 return name + "：" + (t.length() > 100 ? t.substring(0, 100) + "…" : t);

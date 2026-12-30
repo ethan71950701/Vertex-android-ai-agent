@@ -20,7 +20,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * 動手機檔案（MCP 的 move_file、copy_file、create_folder、write_file、delete_file）。純 Java，可單元測試。
+ * 動手機檔案（MCP 的 move_file、copy_file、create_folder、write_file、append_file、overwrite_file、delete_file）。純 Java，可單元測試。
  * 先 plan（檢查路徑、算出目的地，還沒動檔案）→ RemoteControl 拿去問使用者 → 同意才 run。
  * 範圍跟讀檔一樣（PhoneFiles.resolve：只准共用儲存空間、敏感檔不碰），另外：
  * ① 整個 Android/ 不能動 ② DCIM、Download 這類系統資料夾本身不能搬走或刪掉（裡面的可以）
@@ -39,10 +39,15 @@ final class PhoneFileOps {
 
     static boolean handles(String name) {
         switch (name) {
-            case "move_file": case "copy_file": case "create_folder": case "write_file": case "delete_file": return true;
+            case "move_file": case "copy_file": case "create_folder": case "write_file": case "append_file": case "overwrite_file": case "delete_file": return true;
             default: return false;
         }
     }
+
+    /** 三個寫檔工具各管一種權限，做法共用 write_file 的 plan。 */
+    static String opOf(String tool) { return tool.equals("append_file") || tool.equals("overwrite_file") ? "write_file" : tool; }
+
+    static String modeOf(String tool) { return tool.equals("append_file") ? "append" : tool.equals("overwrite_file") ? "overwrite" : "create"; }
 
     /** 準備好要做的事；error 有值就不能做。 */
     static final class Plan {
@@ -93,9 +98,12 @@ final class PhoneFileOps {
                     p.text = text;
                     p.append = "append".equals(mode);
                     if (path.trim().endsWith("/") || p.dst.isDirectory()) throw new Refused("path must be a file, not a folder");
-                    if (!p.dst.exists()) return p;
+                    if (!p.dst.exists()) {
+                        if (!"create".equals(mode)) throw new Refused("not found: " + PhoneFiles.shown(root, p.dst) + ". Use write_file to create a new file");
+                        return p;
+                    }
                     if (p.append) { checkAppend(root, p.dst); return p; }
-                    if (!"overwrite".equals(mode)) throw new Refused("the file already exists: " + PhoneFiles.shown(root, p.dst) + ". Use mode append or overwrite, or another name");
+                    if (!"overwrite".equals(mode)) throw new Refused("the file already exists: " + PhoneFiles.shown(root, p.dst) + ". Use append_file or overwrite_file, or another name");
                     checkText(root, p.dst);
                     p.replaces = true;
                     return p;
@@ -248,8 +256,9 @@ final class PhoneFileOps {
     private static Done write(Plan p) throws IOException {
         byte[] data = p.text.getBytes(StandardCharsets.UTF_8);
         String shown = PhoneFiles.shown(p.root, p.dst);
+        if (p.append && !p.dst.exists()) return fail("not found any more: " + shown);
         parent(p.dst);
-        if (p.append && p.dst.exists()) {
+        if (p.append) {
             try (FileOutputStream o = new FileOutputStream(p.dst, true)) { o.write(data); }
             return new Done("Appended " + p.text.length() + " characters to " + shown, false, p.dst);
         }

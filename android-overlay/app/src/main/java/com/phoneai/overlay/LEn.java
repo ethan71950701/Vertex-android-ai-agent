@@ -2225,8 +2225,6 @@ final class LEn {
         m.put("複製檔案或資料夾，一次最多 2000 個檔案、2 GB", "Copy files or folders, up to 2000 files and 2 GB at a time");
         m.put("建立資料夾", "Create folders");
         m.put("建立新的資料夾", "Create a new folder");
-        m.put("寫文字檔", "Write text files");
-        m.put("新增文字檔、接在後面寫，或換掉內容。換掉內容每次都問，舊的會放進 Vertex_Trash", "Create a text file, add to the end, or replace its content. Replacing asks every time and keeps the old version in Vertex_Trash");
         m.put("刪除（移到垃圾桶）", "Delete (to the recycle folder)");
         m.put("每次都問。只會移到內部儲存空間的 Vertex_Trash 資料夾，要真的刪掉得自己清空", "Asks every time. Only moves things to the Vertex_Trash folder in internal storage; empty it yourself to really delete them");
         m.put("列出資料夾", "List folders");
@@ -2282,5 +2280,11 @@ final class LEn {
         m.put("已複製，到 Termux 貼上並按 Enter", "Copied. Paste it into Termux and press Enter");
         m.put("允許權限", "Allow permission");
         m.put("沒有允許。可以到「應用程式資訊 → 權限 → 其他權限」打開「在 Termux 執行命令」", "Not allowed. You can turn on \"Run commands in Termux environment\" under App info → Permissions → Additional permissions");
+        m.put("新增文字檔", "Create text files");
+        m.put("只能建立新檔案，不會動到已有的", "Only creates new files; existing ones aren't touched");
+        m.put("接在文字檔後面寫", "Add to text files");
+        m.put("在已有的文字檔最後面加內容，原本的內容不變", "Adds to the end of an existing text file; what's there stays the same");
+        m.put("換掉文字檔內容", "Replace text files");
+        m.put("換掉整個檔案的內容。每次都問，舊的會放進 Vertex_Trash", "Replaces the whole file. Asks every time and keeps the old version in Vertex_Trash");
     }
 }

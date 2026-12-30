@@ -61,9 +61,25 @@ public class McpToolSetTest {
         assertEquals("to is empty", McpServerCore.checkArgs("copy_file", new JSONObject().put("from", "x").put("to", 3)));
         assertEquals("path is empty", McpServerCore.checkArgs("delete_file", new JSONObject().put("path", " ")));
         assertEquals("text must be a string", McpServerCore.checkArgs("write_file", new JSONObject().put("path", "a")));
-        assertTrue(McpServerCore.checkArgs("write_file", new JSONObject().put("path", "a").put("text", "").put("mode", "x")).startsWith("mode"));
+        assertTrue(McpServerCore.checkArgs("write_file", new JSONObject().put("path", "a").put("text", "").put("mode", "overwrite")).contains("overwrite_file"));
+        for (String n : new String[]{"append_file", "overwrite_file"}) {
+            assertEquals("path is empty", McpServerCore.checkArgs(n, new JSONObject().put("text", "x")));
+            assertEquals(null, McpServerCore.checkArgs(n, new JSONObject().put("path", "a").put("text", "x")));
+        }
         assertEquals(null, McpServerCore.checkArgs("write_file", new JSONObject().put("path", "a").put("text", "x")));
         assertEquals("query is empty", McpServerCore.checkArgs("find_files", new JSONObject()));
+    }
+
+    /** 平台靠這兩個標記分組：只讀的、會改的、可能弄掉東西的。 */
+    @Test public void hintsSeparateReadWriteAndDestructive() {
+        Set<String> destructive = new HashSet<>();
+        JSONArray t = McpServerCore.tools();
+        for (int i = 0; i < t.length(); i++) {
+            JSONObject h = t.optJSONObject(i).optJSONObject("annotations");
+            assertFalse(h.optBoolean("readOnlyHint") && h.optBoolean("destructiveHint"));
+            if (h.optBoolean("destructiveHint")) destructive.add(t.optJSONObject(i).optString("name"));
+        }
+        assertEquals(new HashSet<>(java.util.Arrays.asList("tap", "long_press", "swipe", "type_text", "press_key", "run_task", "overwrite_file", "delete_file", "run_termux")), destructive);
     }
 
     @Test public void termuxCommandIsCheckedAndFormatted() throws Exception {

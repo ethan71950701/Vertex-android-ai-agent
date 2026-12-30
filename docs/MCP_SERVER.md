@@ -28,10 +28,10 @@ PhoneAI-MCP.exe（windows-transfer/run_mcp.py → phoneai_transfer/mcp_bridge.py
 ## 工具（座標 0～1000）
 `screen_read`（前景 App＋元件清單）、`screenshot`（JPEG）、`tap`、`long_press`、`swipe`、`type_text`、`press_key`（back／home／enter）、`open_app`（可加 `background`：開在背景螢幕，使用者看預覽小窗，之後的動作都做在背景螢幕，最後一次呼叫後 2 分鐘自動收掉；要 root）、`close_background`、`list_apps`、`run_task`（交給手機自己的自動操作做完整個任務，用手機上的 API Key）、`list_files`（列共用儲存空間的資料夾）、`read_file`（文字檔回文字，一次 20000 字、用 `offset` 翻頁；圖片回縮圖）。看檔案只能看 /sdcard 裡面，App 私人資料（Android/data、obb）、聊天資料庫與備份、資料庫／金鑰／密碼庫檔案不給看；同一個對方第一次看檔案會在手機上問。要「所有檔案存取」權限。
 
-動檔案（2026-12-30，`PhoneFileOps`；預設關）：`find_files`（用檔名找，唯讀、預設開）、`move_file`（搬移、改名）、`copy_file`（最多 2000 個檔案、2 GB）、`create_folder`、`write_file`（UTF-8；create／append／overwrite，一次 60000 字）、`delete_file`。
+動檔案（2026-12-30，`PhoneFileOps`；預設關）：`find_files`（用檔名找，唯讀、預設開）、`move_file`（搬移、改名）、`copy_file`（最多 2000 個檔案、2 GB）、`create_folder`、`write_file`（只建新檔）、`append_file`（接在已有的檔案後面）、`overwrite_file`（換掉內容）（UTF-8，一次 60000 字；分成三個，平台上才能各自開關）、`delete_file`。
 - 範圍跟看檔案一樣（只有 /sdcard，敏感檔不碰），另外整個 `Android/` 不能動，DCIM、Download 這類系統資料夾本身不能搬走或刪掉（裡面的可以）。
-- 從不蓋掉已有的檔案。刪除和 overwrite 都是把舊的搬到 `/sdcard/Vertex_Trash/時間/原本的路徑`，只有使用者自己能清空。
-- 先算好目的地（`plan`）再在手機上問：刪除、overwrite 每次都問；搬移、改名不問（使用者 2026-12-30 要的；搬進 `Vertex_Trash` 等於刪除，照樣問）；其他可選「不再問」10 分鐘，跟看檔案的同意分開。
+- 從不蓋掉已有的檔案。刪除和 `overwrite_file` 都是把舊的搬到 `/sdcard/Vertex_Trash/時間/原本的路徑`，只有使用者自己能清空。
+- 先算好目的地（`plan`）再在手機上問：刪除、`overwrite_file` 每次都問；搬移、改名不問（使用者 2026-12-30 要的；搬進 `Vertex_Trash` 等於刪除，照樣問）；其他可選「不再問」10 分鐘，跟看檔案的同意分開。
 
 每個工具一個開關（`McpToolSet`、`McpToolsActivity`）：「設定 → 執行任務時 → 遠端 AI 能用的功能」，電腦和 Claude 連接器共用，偏好鍵 `mcp_tool_<名稱>`。關掉的工具不列進 `tools/list`，叫了也會被擋。`close_background` 跟著 `open_app`；`send_to_watch` 看「擴展」頁。`run_task` 是手機自己的 AI 在操作，不受 `tap` 等開關限制。加新工具要一起加進 `McpToolSet`（`McpToolSetTest` 會查）。
 
