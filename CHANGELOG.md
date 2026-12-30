@@ -5,6 +5,8 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+- 遠端 AI 的功能依權限拆得更細，在手機和 Claude 的連接器設定裡都能各自開關：終端命令分成 Termux、ADB、root 三個（後兩個是新的，預設關；root 讀得到 Vertex 存的 API Key，只在需要時打開），寫檔案分成新增、接在後面寫、換掉內容三個｜Remote AI features are split by permission, so you can switch each one on the phone and in Claude's connector settings: terminal commands are now three tools, Termux, ADB and root (the last two are new and off by default; root can read the API keys saved in Vertex, so turn it on only when needed), and writing files is now create, add to the end, and replace
+
 ## 1.0.2009
 
 - Claude 連接器和電腦的 MCP 可以在 Termux 執行命令了：每一條都先在手機上顯示完整命令，按「是」才執行（開了「不再詢問」就直接執行）。預設關，到「設定 → 執行任務時 → 遠端 AI 能用的功能」打開並照「設定 Termux」做一次｜The Claude connector and the PC's MCP can now run commands in Termux: the phone shows every full command first and runs it only if you tap Yes (with "Don't ask again" on, it runs right away). Off by default; turn it on in Settings → While a task runs → Features the remote AI can use, then follow "Set up Termux" once
