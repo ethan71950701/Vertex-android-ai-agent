@@ -6,6 +6,9 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 ## Unreleased
 
 - Claude 連接器和電腦的 MCP 可以在 Termux 執行命令了：每一條都先在手機上顯示完整命令，按「是」才執行。預設關，到「設定 → 執行任務時 → 遠端 AI 能用的功能」打開並照「設定 Termux」做一次｜The Claude connector and the PC's MCP can now run commands in Termux: the phone shows every full command first and runs it only if you tap Yes. Off by default; turn it on in Settings → While a task runs → Features the remote AI can use, then follow "Set up Termux" once
+- 讓 Claude 或電腦操作手機時少跳不必要的確認：開資料夾、選檔案、點輸入框、搬移檔案不再問；付款、傳送、刪除、安裝、登入頁和銀行 App 照樣先問你｜Fewer needless confirmations when Claude or a PC controls the phone: opening folders, selecting files, tapping text boxes and moving files no longer ask; paying, sending, deleting, installing, login pages and banking apps still ask you first
+- 「遠端 AI 能用的功能」新增「不再詢問」總開關，預設關：打開後除了「做整個任務」和 Termux 命令，手機都不跳確認，要不要先問就看 Claude 那邊的設定。這一頁只有你自己能改，AI 點不了｜New "Don't ask again" master switch in Features the remote AI can use, off by default: when on, the phone doesn't ask, except for whole tasks and Termux commands, and it's up to the settings on Claude's side. Only you can change this page; the AI can't tap on it
+- 清單重新整理後，讀畫面會重新讀一次，不再用舊的文字｜After a list refreshes, reading the screen now reads it again instead of using old text
 
 ## 1.0.2005
 

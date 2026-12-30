@@ -1965,7 +1965,7 @@ final class LEn {
         m.put("還沒連上", "Not connected yet");
         m.put("重新連線", "Reconnect");
         m.put("讓已配對的電腦遠端操作這支手機（MCP）", "Let paired computers control this phone (MCP)");
-        m.put("電腦版互傳的 --mcp 讓 Claude Desktop 等 AI 工具讀畫面、截圖、點擊、輸入、開 App。只有配對過的電腦連得進來；會一起開啟互傳檔案並常駐通知。付款、傳送、刪除、銀行 App、登入頁一律先在手機上問你。預設關", "The PC transfer app's --mcp mode lets AI tools such as Claude Desktop read the screen, take screenshots, tap, type and open apps. Only paired computers can connect; this also turns on file transfer with a persistent notification. Payments, sending, deleting, banking apps and login pages always ask you on the phone first. Off by default");
+        m.put("電腦版互傳的 --mcp 讓 Claude Desktop 等 AI 工具讀畫面、截圖、點擊、輸入、開 App。只有配對過的電腦連得進來；會一起開啟互傳檔案並常駐通知。付款、傳送、刪除、銀行 App、登入頁都會先在手機上問你（除非你打開「不再詢問」）。預設關", "The PC transfer app's --mcp mode lets AI tools such as Claude Desktop read the screen, take screenshots, tap, type and open apps. Only paired computers can connect; this also turns on file transfer with a persistent notification. Payments, sending, deleting, banking apps and login pages ask you on the phone first (unless you turn on \"Don't ask again\"). Off by default");
         m.put(" 個字", " characters");
         m.put("「%s」想遠端讀取或操作這支手機。", "\"%s\" wants to read or control this phone remotely.");
         m.put("「%s」想讀取這支手機的檔案：%s\n只能看、不能改；App 私人資料、聊天資料庫、密碼與金鑰檔不給看。要允許嗎？", "\"%s\" wants to read files on this phone: %s\nRead-only; apps' private data, chat databases, password and key files stay hidden. Allow?");
@@ -2090,7 +2090,7 @@ final class LEn {
         m.put("模式：常駐通知（安靜模式要先開通知存取）", "Mode: ongoing notification (quiet mode needs notification access first)");
         m.put("Claude 連接器已開啟", "Claude connector is on");
         m.put("本機 127.0.0.1:%d，要用通道（cloudflared）開成 HTTPS 網址；到「設定 → 執行任務時」可以關閉", "Local 127.0.0.1:%d; expose it as an HTTPS URL with a tunnel (cloudflared). Turn it off in Settings → While a task runs");
-        m.put("在本機 127.0.0.1:47323 開 MCP 伺服器，按「開公網」（要 root）或用 Termux 的 cloudflared 開成 HTTPS 網址後，把「網址/mcp」加成 Claude 的自訂連接器。每次連線手機會跳通知顯示 6 位數驗證碼，要在授權頁輸入。付款、傳送、刪除、銀行 App、登入頁一律先在手機上問你。預設關", "Runs an MCP server on this phone at 127.0.0.1:47323. Tap \"Go public\" (needs root) or run cloudflared in Termux to get an HTTPS URL, then add \"URL/mcp\" as a custom connector in Claude. Each connection shows a 6-digit code in a notification that you enter on the sign-in page. Payments, sending, deleting, banking apps and login pages always ask you on the phone first. Off by default");
+        m.put("在本機 127.0.0.1:47323 開 MCP 伺服器，按「開公網」（要 root）或用 Termux 的 cloudflared 開成 HTTPS 網址後，把「網址/mcp」加成 Claude 的自訂連接器。每次連線手機會跳通知顯示 6 位數驗證碼，要在授權頁輸入。付款、傳送、刪除、銀行 App、登入頁都會先在手機上問你（除非你打開「不再詢問」）。預設關", "Runs an MCP server on this phone at 127.0.0.1:47323. Tap \"Go public\" (needs root) or run cloudflared in Termux to get an HTTPS URL, then add \"URL/mcp\" as a custom connector in Claude. Each connection shows a 6-digit code in a notification that you enter on the sign-in page. Payments, sending, deleting, banking apps and login pages ask you on the phone first (unless you turn on \"Don't ask again\"). Off by default");
         m.put("已撤銷。Claude 下次要用時會重新連線並要你輸入驗證碼", "Revoked. Next time Claude will reconnect and ask you for a code");
         m.put("撤銷所有連線", "Revoke all connections");
         m.put("讓 Claude 透過連接器操作這支手機（MCP）", "Let Claude control this phone through a connector (MCP)");
@@ -2203,7 +2203,16 @@ final class LEn {
         m.put("Claude 連接器的公網網址換了", "The Claude connector's public URL changed");
         m.put("通道斷線後重新開好，舊網址不能用了。請到「設定 → 執行任務時」按「複製網址」，貼到 Claude 的自訂連接器。", "The tunnel dropped and was reopened, so the old URL no longer works. Copy the new URL in the connector settings and paste it into Claude's custom connector.");
         m.put("遠端 AI 能用的功能", "Features the remote AI can use");
-        m.put("上面兩種連線能做什麼，一個一個開關：讀畫面、點擊、看檔案、搬移和刪除檔案…", "What the two connections above can do, each with its own switch: reading the screen, tapping, reading files, moving and deleting files…");
+        m.put("上面兩種連線能做什麼，一個一個開關：讀畫面、點擊、看檔案、搬移和刪除檔案…要不要在手機上先問你，也在這裡設定", "What the two connections above can do, each with its own switch: reading the screen, tapping, reading files, moving and deleting files… Whether the phone asks you first is set here too");
+        m.put("手機上的確認", "Confirmations on the phone");
+        m.put("不再詢問", "Don't ask again");
+        m.put("預設關。打開後，Claude 和已配對的電腦操作這支手機時都不再跳確認，包括付款、傳送、刪除、安裝、登入頁、銀行 App，還有看檔案和改檔案，要不要先問就看 Claude 那邊的設定。「做整個任務」和 Termux 命令還是會問；擋掉的資料夾、密碼檔和聊天資料庫一樣不給看", "Off by default. When on, the phone stops asking before Claude or a paired computer does something on it, including paying, sending, deleting, installing, login pages, banking apps, and reading or changing files. Whether you get asked is then up to the settings on Claude's side. \"Do a whole task\" and Termux commands still ask, and blocked folders, password files and chat databases stay off limits");
+        m.put("手機不再跳確認？", "Stop asking on the phone?");
+        m.put("之後 Claude 按付款、傳送、刪除、安裝，或打開登入頁和銀行 App，手機都會直接做，不會先問你。隨時可以回來關掉。", "From now on, when Claude taps pay, send, delete or install, or opens login pages and banking apps, the phone just does it without asking you first. You can turn this off here at any time.");
+        m.put("打開", "Turn on");
+        m.put("已開啟：遠端操作不再詢問", "Turned on: don't ask again for remote control");
+        m.put("已關閉：遠端操作不再詢問", "Turned off: don't ask again for remote control");
+        m.put("「不再詢問」開著：上面這個動作本來會先問你", "\"Don't ask again\" is on: the action above would have asked you first");
         m.put("Claude 連接器和已配對的電腦共用這些開關。關掉的功能 AI 看不到也用不了，馬上生效；打開新功能後，Claude 可能要重新整理連接器或開新對話才看得到。", "The Claude connector and paired computers share these switches. A feature you turn off is hidden from the AI and refused right away. After you turn one on, Claude may only see it once you refresh the connector or start a new chat.");
         m.put("看檔案和改檔案需要「所有檔案存取」權限，現在還沒開。", "Reading and changing files needs the \"All files access\" permission, which is off.");
         m.put("改檔案（預設關）", "Change files (off by default)");
@@ -2211,7 +2220,7 @@ final class LEn {
         m.put("看手機", "See the phone");
         m.put("操作手機", "Control the phone");
         m.put("移動、改名", "Move and rename");
-        m.put("把檔案或資料夾搬到別的位置，或改名字。不會蓋掉已有的檔案", "Move a file or folder somewhere else, or rename it. Never overwrites an existing file");
+        m.put("把檔案或資料夾搬到別的位置，或改名字。不會蓋掉已有的檔案，做之前不會再問", "Move a file or folder somewhere else, or rename it. Never overwrites an existing file, and doesn't ask first");
         m.put("複製", "Copy");
         m.put("複製檔案或資料夾，一次最多 2000 個檔案、2 GB", "Copy files or folders, up to 2000 files and 2 GB at a time");
         m.put("建立資料夾", "Create folders");
@@ -2248,7 +2257,7 @@ final class LEn {
         m.put("做整個任務", "Do a whole task");
         m.put("交給手機自己的 AI 一次做完。它會自己點擊和打字，不受上面幾個開關限制", "Hand the whole job to the phone's own AI. It taps and types by itself, so the switches above don't limit it");
         m.put("「%s」想改這支手機的檔案。", "\"%s\" wants to change files on this phone.");
-        m.put("選「不再問」的話，10 分鐘內搬移、複製、建立資料夾、寫新檔和接在後面寫都不再問；刪除和換掉內容還是每次問。", "If you choose not to be asked again, moving, copying, creating folders, writing new files and adding to files won't ask for 10 minutes; deleting and replacing content still ask every time.");
+        m.put("選「不再問」的話，10 分鐘內複製、建立資料夾、寫新檔和接在後面寫都不再問；刪除和換掉內容還是每次問。", "If you choose not to be asked again, copying, creating folders, writing new files and adding to files won't ask for 10 minutes; deleting and replacing content still ask every time.");
         m.put("（整個資料夾）", " (whole folder)");
         m.put("移動或改名：", "Move or rename:");
         m.put("複製：", "Copy:");

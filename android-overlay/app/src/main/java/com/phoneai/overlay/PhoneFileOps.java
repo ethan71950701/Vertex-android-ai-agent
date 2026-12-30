@@ -52,6 +52,12 @@ final class PhoneFileOps {
         String text;
         boolean append, replaces;   // replaces＝會換掉已有的檔案（舊的進垃圾桶）
         Plan(File root, String op, String error) { this.root = root; this.op = op; this.error = error; }
+
+        /** 搬移的目的地在垃圾桶裡：等於刪除。 */
+        boolean toTrash() {
+            if (!"move_file".equals(op) || dst == null) return false;
+            try { return inTrash(root, dst); } catch (IOException e) { return true; }
+        }
     }
 
     static final class Done {

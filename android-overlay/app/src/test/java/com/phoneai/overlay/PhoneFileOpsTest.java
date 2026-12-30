@@ -119,6 +119,16 @@ public class PhoneFileOpsTest {
         assertEquals("hi", read("Documents/s/a.txt"));
     }
 
+    /** 搬移不問使用者，但搬進垃圾桶等於刪除，要問。 */
+    @Test public void movingIntoTheTrashCountsAsDeleting() throws Exception {
+        put("Download/a.txt", "x");
+        assertFalse(two("move_file", "Download/a.txt", "Documents/").toTrash());
+        assertTrue(two("move_file", "Download/a.txt", "Vertex_Trash/").toTrash());
+        assertTrue(two("move_file", "Download/a.txt", "vertex_trash/x/a.txt").toTrash());
+        put("Vertex_Trash/1/b.txt", "y");
+        assertFalse(two("move_file", "Vertex_Trash/1/b.txt", "Download/").toTrash());   // 救回來
+    }
+
     @Test public void sameSecondDeletesDoNotCollide() throws Exception {
         for (int i = 0; i < 3; i++) { put("a.txt", "v" + i); ok(one("delete_file", "a.txt")); }
         assertEquals(3, new File(root, PhoneFileOps.TRASH).listFiles(File::isDirectory).length);
