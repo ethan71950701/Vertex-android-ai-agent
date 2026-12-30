@@ -5,6 +5,8 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+## 1.0.2005
+
 - Claude 連接器和電腦的 MCP 可以動手機檔案了：找檔案、移動、改名、複製、建立資料夾、寫文字檔、刪除（只會移到 Vertex_Trash 資料夾，救得回來）。會改檔案的功能預設關，做之前會先在手機上問你｜The Claude connector and the PC's MCP can now work on phone files: find, move, rename, copy, create folders, write text files and delete (only moved to the Vertex_Trash folder, so you can restore them). Features that change files are off by default, and the phone asks you first
 - 新增「設定 → 執行任務時 → 遠端 AI 能用的功能」：讀畫面、截圖、點擊、看檔案、改檔案…每個功能各有一個開關，關掉的 AI 就用不了｜New Settings → While a task runs → Features the remote AI can use: reading the screen, screenshots, tapping, reading files, changing files… each has its own switch, and the AI can't use what you turn off
 
