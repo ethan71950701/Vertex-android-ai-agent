@@ -1422,6 +1422,8 @@ public class MainActivity extends Activity {
                     android.widget.Toast.makeText(this, L.t("已撤銷。Claude 下次要用時會重新連線並要你輸入驗證碼"), android.widget.Toast.LENGTH_LONG).show();
                 }));
             }
+            Ui.row(this, g, 0, 1, "list", L.t("遠端 AI 能用的功能"), L.t("上面兩種連線能做什麼，一個一個開關：讀畫面、點擊、看檔案、搬移和刪除檔案…"), Ui.chevron(this),
+                    v -> startActivity(new Intent(this, McpToolsActivity.class)));
             Ui.switchRow(this, g, 0, 1, "clock", L.t("鎖屏時也嘗試執行定時操作（實驗）"), L.t("定時自動操作預設要等你解鎖才做（App 不碰鎖屏密碼）；打開後，有背景模式時手機鎖著也會在背景螢幕試著做，不一定每支手機都行得通"),
                     cfg().getBoolean("sched_try_locked", false), (v, on) -> cfg().edit().putBoolean("sched_try_locked", on).apply());
             {   // 任務一開始最多做幾步（不夠會問要不要再加 10 步）

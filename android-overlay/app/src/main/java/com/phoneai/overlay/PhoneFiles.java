@@ -129,6 +129,51 @@ final class PhoneFiles {
         return sb.toString().trim();
     }
 
+    static final int MAX_FIND = 100;
+
+    /** 用檔名找檔案（不分大小寫；有 * 就當萬用字元，例如 *.pdf）。敏感位置、隱藏資料夾和 Android/ 不找。 */
+    static String find(File root, String path, String query) throws IOException {
+        Resolved r = resolve(root, path);
+        if (r.error != null) return "Error: " + r.error;
+        if (!r.file.isDirectory()) return "Error: not a folder: " + shown(root, r.file);
+        String q = query.trim().toLowerCase(Locale.ROOT);
+        StringBuilder re = new StringBuilder();
+        for (String part : q.split("\\*", -1)) re.append(re.length() == 0 ? "" : ".*").append(java.util.regex.Pattern.quote(part));
+        java.util.regex.Pattern glob = q.indexOf('*') < 0 ? null : java.util.regex.Pattern.compile(re.toString(), java.util.regex.Pattern.DOTALL);
+        String base = root.getCanonicalPath();
+        long deadline = System.currentTimeMillis() + 8000;
+        java.util.ArrayDeque<File> todo = new java.util.ArrayDeque<>();
+        java.util.List<File> hits = new java.util.ArrayList<>();
+        todo.add(r.file);
+        boolean cut = false;
+        while (!todo.isEmpty() && !cut) {
+            File dir = todo.poll();
+            File[] kids = dir.listFiles();
+            if (kids == null) continue;
+            boolean top = dir.getPath().equals(base);
+            for (File k : kids) {
+                if (hits.size() >= 1000 || System.currentTimeMillis() > deadline) { cut = true; break; }
+                String n = k.getName(), low = n.toLowerCase(Locale.ROOT);
+                if (n.startsWith(".") || java.nio.file.Files.isSymbolicLink(k.toPath())) continue;
+                if (top && (low.equals("android") || n.equals(PhoneFileOps.TRASH))) continue;
+                if (denied(k.getPath().substring(base.length() + 1)) != null) continue;
+                if (glob == null ? low.contains(q) : glob.matcher(low).matches()) hits.add(k);
+                if (k.isDirectory()) todo.add(k);
+            }
+        }
+        if (hits.isEmpty()) return "No file or folder name matches \"" + query.trim() + "\" in " + shown(root, r.file) + (cut ? " (search stopped early; try a smaller folder)" : "");
+        hits.sort((a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+        StringBuilder sb = new StringBuilder("Found ").append(hits.size()).append(cut ? "+ (search stopped early; try a smaller folder)" : "").append(", newest first:\n");
+        for (int i = 0; i < hits.size() && i < MAX_FIND; i++) {
+            File k = hits.get(i);
+            sb.append(k.isDirectory() ? "[dir]  " : "[file] ").append(shown(root, k));
+            if (!k.isDirectory()) sb.append("  ").append(size(k.length()));
+            sb.append("  ").append(date(k.lastModified())).append('\n');
+        }
+        if (hits.size() > MAX_FIND) sb.append("… ").append(hits.size() - MAX_FIND).append(" more not shown\n");
+        return sb.toString().trim();
+    }
+
     /** 讀文字檔。offset 是第幾個字開始（從 0）。不是文字檔就回原因。 */
     static String readText(File root, File f, int offset) throws IOException {
         long len = f.length();

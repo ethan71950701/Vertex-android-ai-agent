@@ -1,0 +1,78 @@
+package com.phoneai.overlay;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+
+public class McpToolSetTest {
+    private static Set<String> names(JSONArray a) {
+        Set<String> s = new HashSet<>();
+        for (int i = 0; i < a.length(); i++) s.add(a.optJSONObject(i).optString("name"));
+        return s;
+    }
+
+    /** 每個工具都要有開關（新加工具忘了放進清單就會失敗）；close_background 跟著 open_app。 */
+    @Test public void everyToolHasASwitch() {
+        Set<String> s = new HashSet<>();
+        for (McpToolSet.Group g : McpToolSet.GROUPS) for (McpToolSet.Item i : g.items) assertTrue(i.name, s.add(i.name));
+        assertEquals(McpToolSet.count(), s.size());
+        s.add("close_background");
+        assertEquals(names(McpServerCore.tools()), s);
+    }
+
+    @Test public void onlyFileChangingToolsAreOffByDefault() {
+        Set<String> off = McpToolSet.off((k, d) -> d);
+        for (String n : names(McpServerCore.tools())) assertEquals(n, PhoneFileOps.handles(n), off.contains(n));
+        assertEquals(names(McpServerCore.tools()), McpToolSet.off((k, d) -> false));
+        assertTrue(McpToolSet.off((k, d) -> true).isEmpty());
+        assertTrue(McpToolSet.off((k, d) -> !k.equals("mcp_tool_open_app")).contains("close_background"));
+    }
+
+    @Test public void switchedOffToolsAreHiddenAndRefused() throws Exception {
+        final List<String> calls = new ArrayList<>();
+        McpServerCore.Tools fake = (p, n, a) -> { calls.add(n); return McpServerCore.Result.ok("ok"); };
+        Set<String> off = new HashSet<>();
+        off.add("delete_file");
+        String list = McpServerCore.handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", "p", fake, off);
+        Set<String> shown = names(new JSONObject(list).getJSONObject("result").getJSONArray("tools"));
+        assertFalse(shown.contains("delete_file"));
+        assertTrue(shown.contains("move_file"));
+        String call = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"%s\",\"arguments\":{\"path\":\"a.txt\"}}}";
+        JSONObject r = new JSONObject(McpServerCore.handle(String.format(call, "delete_file"), "p", fake, off)).getJSONObject("result");
+        assertTrue(r.getBoolean("isError"));
+        assertTrue(r.toString().contains("switched delete_file off"));
+        assertTrue(calls.isEmpty());
+        McpServerCore.handle(String.format(call, "read_file"), "p", fake, off);
+        assertEquals(1, calls.size());
+    }
+
+    @Test public void fileArgumentsAreChecked() throws Exception {
+        assertEquals("from is empty", McpServerCore.checkArgs("move_file", new JSONObject().put("to", "x")));
+        assertEquals("to is empty", McpServerCore.checkArgs("copy_file", new JSONObject().put("from", "x").put("to", 3)));
+        assertEquals("path is empty", McpServerCore.checkArgs("delete_file", new JSONObject().put("path", " ")));
+        assertEquals("text must be a string", McpServerCore.checkArgs("write_file", new JSONObject().put("path", "a")));
+        assertTrue(McpServerCore.checkArgs("write_file", new JSONObject().put("path", "a").put("text", "").put("mode", "x")).startsWith("mode"));
+        assertEquals(null, McpServerCore.checkArgs("write_file", new JSONObject().put("path", "a").put("text", "x")));
+        assertEquals("query is empty", McpServerCore.checkArgs("find_files", new JSONObject()));
+    }
+
+    /** 標題與說明是顯示時才翻譯的，check_i18n.py 抓不到，在這裡查。 */
+    @Test public void titlesHaveEnglish() {
+        HashMap<String, String> en = new HashMap<>();
+        LEn.fill(en);
+        for (McpToolSet.Group g : McpToolSet.GROUPS) {
+            assertTrue(g.title, en.containsKey(g.title));
+            for (McpToolSet.Item i : g.items) assertTrue(i.name, en.containsKey(i.title) && en.containsKey(i.summary));
+        }
+    }
+}

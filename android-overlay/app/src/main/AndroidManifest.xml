@@ -206,6 +206,11 @@
             android:exported="false" />
 
         <activity
+            android:name=".McpToolsActivity"
+            android:theme="@style/AppTheme.Sub"
+            android:exported="false" />
+
+        <activity
             android:name=".ExtensionsActivity"
             android:theme="@style/AppTheme.Sub"
             android:exported="false" />

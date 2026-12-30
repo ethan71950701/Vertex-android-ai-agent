@@ -66,14 +66,17 @@ final class RemoteControl {
     /** 伺服器收到一則 MCP 訊息（已驗證的對方）。遠端操作沒開回 null。 */
     static String handle(Context c, String peer, String body) {
         if (CONNECTOR.equals(peer) || !enabled(c)) return null;
-        return McpServerCore.handle(body, peer, (p, name, args) -> call(c, p, name, args));
+        return McpServerCore.handle(body, peer, (p, name, args) -> call(c, p, name, args), off(c));
     }
 
     /** Claude 連接器送來一則 MCP 訊息（OAuth 已驗過）。連接器沒開回 null。 */
     static String handleConnector(Context c, String body) {
         if (!ClaudeConnector.enabled(c)) return null;
-        return McpServerCore.handle(body, CONNECTOR, (p, name, args) -> call(c, CONNECTOR, name, args));
+        return McpServerCore.handle(body, CONNECTOR, (p, name, args) -> call(c, CONNECTOR, name, args), off(c));
     }
+
+    /** 使用者在「遠端 AI 能用的功能」關掉的工具（電腦和連接器共用）。 */
+    private static Set<String> off(Context c) { return McpToolSet.off(cfg(c)::getBoolean); }
 
     /** 這個對方的開關開著嗎（電腦看「讓已配對的電腦遠端操作」，連接器看自己的開關）。 */
     private static boolean on(Context c, String peer) { return CONNECTOR.equals(peer) ? ClaudeConnector.enabled(c) : enabled(c); }
@@ -99,7 +102,8 @@ final class RemoteControl {
         TransferStore.log(c, String.format(L.t("「%s」遠端操作：%s"), who, what(name, a)));
         if ("list_apps".equals(name)) return McpServerCore.Result.ok(listApps(c));
         if ("run_task".equals(name)) return runTask(c, peer, who, a.optString("task").trim());
-        if ("list_files".equals(name) || "read_file".equals(name)) return files(c, peer, who, name, a);
+        if (PhoneFileOps.handles(name)) return changeFiles(c, peer, who, name, a);
+        if ("list_files".equals(name) || "read_file".equals(name) || "find_files".equals(name)) return files(c, peer, who, name, a);
         if ("send_to_watch".equals(name)) return toWatch(c, a.optString("text").trim());
         if ("read_logs".equals(name)) return ConnectorLogs.read(c, a);
         // 手錶傳話正在用它自己的背景螢幕送字：別的遠端動作等它做完，不然會點到它的畫面或把它關掉
@@ -243,6 +247,10 @@ final class RemoteControl {
             if (ans == 2) approve(peer, "files");
         }
         try {
+            if ("find_files".equals(name)) {
+                String out = PhoneFiles.find(root, path, a.optString("query"));
+                return out.startsWith("Error:") ? McpServerCore.Result.fail(out) : McpServerCore.Result.ok(out);
+            }
             if ("list_files".equals(name)) {
                 String out = PhoneFiles.list(root, path);
                 return out.startsWith("Error:") ? McpServerCore.Result.fail(out) : McpServerCore.Result.ok(out);
@@ -261,6 +269,53 @@ final class RemoteControl {
             return out.startsWith("Error:") ? McpServerCore.Result.fail(out) : McpServerCore.Result.ok(out);
         } catch (Exception e) {
             return McpServerCore.Result.fail("Error: can't read this file (" + e.getClass().getSimpleName() + ").");
+        }
+    }
+
+    /**
+     * 改手機檔案（搬移、複製、建資料夾、寫文字檔、刪除）。先算好要做什麼、目的地在哪，再問使用者；
+     * 刪除和覆寫每次都問，其他可以選「不再問」（10 分鐘，跟讀檔案的同意分開）。
+     */
+    private static McpServerCore.Result changeFiles(Context c, String peer, String who, String name, JSONObject a) {
+        if (!TransferStore.hasAllFiles())
+            return McpServerCore.Result.fail("Vertex doesn't have the \"All files access\" permission yet. Ask the user to allow it on the phone (Settings → Apps → Vertex → All files access), then try again.");
+        java.io.File root = TransferStore.root();
+        PhoneFileOps.Plan p = PhoneFileOps.plan(root, name, a.optString("from"), a.optString("to"), a.optString("path"), a.optString("text"), a.optString("mode", "create"));
+        if (p.error != null) return McpServerCore.Result.fail("Error: " + p.error);
+        String msg = String.format(L.t("「%s」想改這支手機的檔案。"), who) + "\n\n" + describe(root, p);
+        if ("delete_file".equals(name) || p.replaces) {
+            if (!ConfirmActivity.ask(c, msg)) return declined();
+        } else if (!approvedFor(peer).contains("files_write")) {
+            int ans = ConfirmActivity.askTri(c, msg + "\n\n" + L.t("選「不再問」的話，10 分鐘內搬移、複製、建立資料夾、寫新檔和接在後面寫都不再問；刪除和換掉內容還是每次問。"), true);
+            if (ans == 0) return declined();
+            if (ans == 2) approve(peer, "files_write");
+        }
+        if (!on(c, peer)) return McpServerCore.Result.fail("Remote control was turned off on the phone.");   // 等確認的時候可能被關掉了
+        if (off(c).contains(name)) return McpServerCore.switchedOff(name);
+        PhoneFileOps.Done d = PhoneFileOps.run(p);
+        if (d.touched.length > 0) {   // 相簿、音樂 App 才會看到新位置
+            String[] paths = new String[d.touched.length];
+            for (int i = 0; i < paths.length; i++) paths[i] = d.touched[i].getPath();
+            try { android.media.MediaScannerConnection.scanFile(c.getApplicationContext(), paths, null, null); } catch (Throwable ignored) { }
+        }
+        TransferStore.log(c, d.text);
+        return d.error ? McpServerCore.Result.fail(d.text) : McpServerCore.Result.ok(d.text);
+    }
+
+    /** 確認框上的說明：要動哪個檔案、會變成什麼樣子。 */
+    private static String describe(java.io.File root, PhoneFileOps.Plan p) {
+        String src = p.src == null ? "" : PhoneFiles.shown(root, p.src) + (p.src.isDirectory() ? L.t("（整個資料夾）") : "");
+        String dst = p.dst == null ? "" : PhoneFiles.shown(root, p.dst);
+        switch (p.op) {
+            case "move_file": return L.t("移動或改名：") + "\n" + src + "\n→ " + dst;
+            case "copy_file": return L.t("複製：") + "\n" + src + "\n→ " + dst;
+            case "create_folder": return L.t("建立資料夾：") + "\n" + dst;
+            case "delete_file": return L.t("刪除（移到 Vertex_Trash，救得回來）：") + "\n" + src;
+            default: {
+                String head = p.text.length() > 120 ? p.text.substring(0, 120) + "…" : p.text;
+                String what = p.replaces ? L.t("換掉整個檔案的內容（舊的放進 Vertex_Trash）：") : p.append && p.dst.exists() ? L.t("接在檔案後面寫：") : L.t("新增檔案：");
+                return what + "\n" + dst + "\n" + String.format(L.t("內容（%d 個字）："), p.text.length()) + "\n" + head;
+            }
         }
     }
 
@@ -334,6 +389,8 @@ final class RemoteControl {
 
     // ---------- 通知 ----------
 
+    private static String tail(String p) { return p.length() > 60 ? "…" + p.substring(p.length() - 60) : p; }
+
     /** 給紀錄與通知看的一行說明。 */
     static String what(String name, JSONObject a) {
         switch (name) {
@@ -341,9 +398,12 @@ final class RemoteControl {
             case "swipe": return name + " " + a.optInt("x1") + "," + a.optInt("y1") + " → " + a.optInt("x2") + "," + a.optInt("y2");
             case "type_text": return name + "（" + a.optString("text").length() + L.t(" 個字") + "）";
             case "press_key": return name + " " + a.optString("key");
+            case "move_file": case "copy_file": return name + " " + tail(a.optString("from")) + " → " + tail(a.optString("to"));
+            case "create_folder": case "write_file": case "delete_file": return name + " " + tail(a.optString("path"));
+            case "find_files": return name + " \"" + a.optString("query") + "\"";
             case "list_files": case "read_file": {
                 String p = a.optString("path");
-                return name + " " + (p.isEmpty() ? "/sdcard" : p.length() > 60 ? "…" + p.substring(p.length() - 60) : p);
+                return name + " " + (p.isEmpty() ? "/sdcard" : tail(p));
             }
             case "open_app": return name + " " + a.optString("name") + (a.optBoolean("background") ? L.t("（背景螢幕，預覽小窗）") : "");
             case "send_to_watch": return name + "（" + a.optString("text").length() + L.t(" 個字") + "）";
