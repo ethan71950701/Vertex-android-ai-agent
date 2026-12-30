@@ -86,13 +86,23 @@ final class RemoteControl {
     /** 伺服器收到一則 MCP 訊息（已驗證的對方）。遠端操作沒開回 null。 */
     static String handle(Context c, String peer, String body) {
         if (CONNECTOR.equals(peer) || !enabled(c)) return null;
-        return McpServerCore.handle(body, peer, (p, name, args) -> call(c, p, name, args), off(c));
+        return McpServerCore.handle(body, peer, (p, name, args) -> call(c, p, name, args), off(c), phone(c));
     }
 
     /** Claude 連接器送來一則 MCP 訊息（OAuth 已驗過）。連接器沒開回 null。 */
     static String handleConnector(Context c, String body) {
         if (!ClaudeConnector.enabled(c)) return null;
-        return McpServerCore.handle(body, CONNECTOR, (p, name, args) -> call(c, CONNECTOR, name, args), off(c));
+        return McpServerCore.handle(body, CONNECTOR, (p, name, args) -> call(c, CONNECTOR, name, args), off(c), phone(c));
+    }
+
+    /** 報給 AI 的手機名稱。沒在互傳檔案取過名字，就用系統設定裡的裝置名稱。 */
+    static String phone(Context c) {
+        String n = TransferStore.myName(c);
+        if (n.equals(android.os.Build.MODEL)) {
+            String sys = android.provider.Settings.Global.getString(c.getContentResolver(), android.provider.Settings.Global.DEVICE_NAME);
+            if (sys != null && !sys.trim().isEmpty()) n = sys;
+        }
+        return McpServerCore.phoneLabel(n, android.os.Build.MANUFACTURER, android.os.Build.MODEL);
     }
 
     /** 使用者在「遠端 AI 能用的功能」關掉的工具（電腦和連接器共用）。 */

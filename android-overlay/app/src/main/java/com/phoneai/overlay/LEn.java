@@ -2292,5 +2292,7 @@ final class LEn {
         m.put("最危險：能改掉或弄壞任何東西，也讀得到 Vertex 存的 API Key 和其他 App 的資料，還能改這一頁的開關。只在需要時打開", "Most dangerous: it can change or break anything, read the API keys saved in Vertex and other apps' data, and even change the switches on this page. Turn it on only when you need it");
         m.put("「%s」要用 root 執行這條命令。root 可以改掉或弄壞任何東西，看不懂就按「否」：", "\"%s\" wants to run this command as root. Root can change or break anything. If you don't understand it, tap No:");
         m.put("「%s」要用 ADB 權限執行這條命令，看不懂就按「否」：", "\"%s\" wants to run this command with ADB access. If you don't understand it, tap No:");
+        m.put("這是哪一支手機", "Which phone this is");
+        m.put("AI 會看到這個名稱，接了好幾支手機時才分得出來。點這裡改名，互傳檔案用的是同一個名稱", "The AI sees this name, so it can tell your phones apart when several are connected. Tap to rename; file transfer uses the same name");
     }
 }

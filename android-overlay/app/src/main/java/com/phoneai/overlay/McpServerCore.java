@@ -130,7 +130,25 @@ final class McpServerCore {
     static String handle(String body, String peer, Tools tools) { return handle(body, peer, tools, Collections.emptySet()); }
 
     /** off＝使用者關掉的工具：不列出，叫了也不執行。 */
-    static String handle(String body, String peer, Tools tools, Set<String> off) {
+    static String handle(String body, String peer, Tools tools, Set<String> off) { return handle(body, peer, tools, off, ""); }
+
+    /** 報給 AI 的手機名稱：使用者取的名字＋型號（名字就是型號時只留一個）。控制字元換成空白，太長截掉。 */
+    static String phoneLabel(String name, String maker, String model) {
+        String n = tidy(name), m = tidy(model), full = (tidy(maker) + " " + m).trim();
+        if (n.isEmpty() || n.equalsIgnoreCase(m) || n.equalsIgnoreCase(full)) return full;
+        return n + " (" + full + ")";
+    }
+
+    private static String tidy(String s) {
+        String t = s == null ? "" : s.replaceAll("[\\p{Cntrl}\\p{Zl}\\p{Zp}\"\\[\\]]+", " ").trim();
+        return t.codePointCount(0, t.length()) > 40 ? t.substring(0, t.offsetByCodePoints(0, 40)) : t;
+    }
+
+    /**
+     * phone＝這支手機的名稱（空字串＝不報）。使用者可能把好幾支手機都接到同一個 AI，光看工具名稱分不出來，
+     * 所以說明、每個工具的描述、每次結果都帶上：平台不一定會把說明給 AI 看，也不一定會重抓。
+     */
+    static String handle(String body, String peer, Tools tools, Set<String> off, String phone) {
         JSONObject req;
         try {
             req = new JSONObject(body);
@@ -150,14 +168,15 @@ final class McpServerCore {
                     for (String p : PROTOCOLS) if (p.equals(want)) ver = p;
                     JSONObject r = new JSONObject().put("protocolVersion", ver)
                             .put("capabilities", new JSONObject().put("tools", new JSONObject()))
-                            .put("serverInfo", new JSONObject().put("name", "vertex-phone").put("version", "1"))
-                            .put("instructions", watch ? INSTRUCTIONS + WATCH_INSTRUCTIONS : INSTRUCTIONS);
+                            .put("serverInfo", phone.isEmpty() ? new JSONObject().put("name", "vertex-phone").put("version", "1")
+                                    : new JSONObject().put("name", "vertex-phone").put("title", "Vertex: " + phone).put("version", "1"))
+                            .put("instructions", which(phone) + (watch ? INSTRUCTIONS + WATCH_INSTRUCTIONS : INSTRUCTIONS));
                     return result(id, r);
                 }
                 case "ping":
                     return result(id, new JSONObject());
                 case "tools/list":
-                    return result(id, new JSONObject().put("tools", tools(off)));
+                    return result(id, new JSONObject().put("tools", named(tools(off), phone)));
                 case "tools/call": {
                     String name = params.optString("name", "");
                     JSONObject args = params.optJSONObject("arguments");
@@ -175,7 +194,9 @@ final class McpServerCore {
                         }
                     }
                     if (res == null) res = Result.fail("no result");
-                    return result(id, toCallResult(res));
+                    JSONObject out = toCallResult(res);
+                    if (!phone.isEmpty()) out.getJSONArray("content").put(new JSONObject().put("type", "text").put("text", "[Phone: " + phone + "]"));
+                    return result(id, out);
                 }
                 default:
                     return error(id, -32601, "method not found: " + method);
@@ -183,6 +204,18 @@ final class McpServerCore {
         } catch (Exception e) {
             return error(id, -32603, "internal error");
         }
+    }
+
+    private static String which(String phone) {
+        return phone.isEmpty() ? "" : "This connector controls the phone \"" + phone + "\". The user may have connected more than one phone, each with the same tools: use the one they mean, and ask if it isn't clear. ";
+    }
+
+    private static JSONArray named(JSONArray tools, String phone) throws Exception {
+        if (!phone.isEmpty()) for (int i = 0; i < tools.length(); i++) {
+            JSONObject t = tools.getJSONObject(i);
+            t.put("description", "[" + phone + "] " + t.getString("description"));
+        }
+        return tools;
     }
 
     static boolean known(String name) {

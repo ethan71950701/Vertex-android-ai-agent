@@ -44,6 +44,19 @@ public class McpToolsActivity extends Activity {
         build();
     }
 
+    private void rename() {
+        final android.widget.EditText e = new android.widget.EditText(this);
+        e.setText(TransferStore.myName(this));
+        e.setSingleLine(true);
+        android.widget.FrameLayout f = new android.widget.FrameLayout(this);
+        int pad = Ui.dp(this, 20);
+        f.setPadding(pad, pad / 2, pad, 0);
+        f.addView(e);
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(L.t("這台裝置的名稱")).setView(f)
+                .setPositiveButton(L.t("儲存"), (d, w) -> { TransferStore.setMyName(this, e.getText().toString()); build(); })
+                .setNegativeButton(L.t("取消"), null).show();
+    }
+
     /** Termux 的準備步驟：權限在這裡要，allow-external-apps 由使用者自己到 Termux 貼上。 */
     private void setupTermux() {
         com.google.android.material.dialog.MaterialAlertDialogBuilder b = new com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle(L.t("設定 Termux"));
@@ -103,6 +116,8 @@ public class McpToolsActivity extends Activity {
                 }
             }));
         }
+        Ui.section(this, box, L.t("這是哪一支手機"));
+        Ui.row(this, box, 0, 1, "note", RemoteControl.phone(this), L.t("AI 會看到這個名稱，接了好幾支手機時才分得出來。點這裡改名，互傳檔案用的是同一個名稱"), Ui.chevron(this), v -> rename());
         Ui.section(this, box, L.t("手機上的確認"));
         Ui.switchRow(this, box, 0, 1, "shield", L.t("不再詢問"), L.t("預設關。打開後，Claude 和已配對的電腦操作這支手機時都不再跳確認，包括付款、傳送、刪除、安裝、登入頁、銀行 App，還有看檔案、改檔案和終端命令，要不要先問就看 Claude 那邊的設定。「做整個任務」還是會問；擋掉的資料夾、密碼檔和聊天資料庫一樣不給看"),
                 RemoteControl.neverAsk(this), this::neverAskChanged);

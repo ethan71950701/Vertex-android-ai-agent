@@ -40,6 +40,24 @@ public class McpServerCoreTest {
         assertEquals(McpServerCore.PROTOCOLS[0], r.getString("protocolVersion"));
     }
 
+    /** 接了好幾支手機時，AI 要從說明、工具描述、每次結果都看得出是哪一支。 */
+    @Test public void phoneNameIsEverywhere() throws Exception {
+        java.util.Set<String> none = java.util.Collections.emptySet();
+        String ph = McpServerCore.phoneLabel("我的 S25", "samsung", "SM-S9360");
+        assertEquals("我的 S25 (samsung SM-S9360)", ph);
+        JSONObject r = new JSONObject(McpServerCore.handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}", "p", fake, none, ph)).getJSONObject("result");
+        assertTrue(r.getString("instructions").contains(ph));
+        assertTrue(r.getJSONObject("serverInfo").getString("title").contains(ph));
+        JSONArray t = new JSONObject(McpServerCore.handle("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}", "p", fake, none, ph)).getJSONObject("result").getJSONArray("tools");
+        for (int i = 0; i < t.length(); i++) assertTrue(t.getJSONObject(i).getString("description").startsWith("[" + ph + "] "));
+        for (String tool : new String[]{"list_apps", "screenshot", "open_app", "run_task"}) {   // 成功、有圖、失敗、參數不對都要有
+            JSONArray c = new JSONObject(McpServerCore.handle(toolsCall(3, tool, "{}"), "p", fake, none, ph)).getJSONObject("result").getJSONArray("content");
+            assertEquals("[Phone: " + ph + "]", c.getJSONObject(c.length() - 1).getString("text"));
+        }
+        assertEquals("samsung SM-S9360", McpServerCore.phoneLabel("SM-S9360", "samsung", "SM-S9360"));
+        assertEquals("a b (x y)", McpServerCore.phoneLabel("a\n]\"b", "x", "y"));
+    }
+
     @Test public void notificationsGetNoReply() {
         assertEquals("", McpServerCore.handle("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", "pc1", fake));
     }

@@ -110,6 +110,11 @@ class Bridge:
         self.phone = phone
         self.cache_path = cache_path
 
+    def _which(self):
+        """說明最前面寫是哪一支手機：配對了好幾支時 AI 才分得出來（工具描述與結果由手機自己加）。"""
+        name = ((getattr(self.phone, "peer", None) or {}).get("name") or "").strip()
+        return f'This server controls the phone "{name}". ' if name else ""
+
     def _cached_tools(self):
         try:
             with open(self.cache_path, encoding="utf-8") as f:
@@ -145,7 +150,7 @@ class Bridge:
             ver = want if want in PROTOCOLS else PROTOCOLS[0]
             return json.dumps({"jsonrpc": "2.0", "id": id_, "result": {
                 "protocolVersion": ver, "capabilities": {"tools": {}},
-                "serverInfo": {"name": "vertex-phone", "version": "1"}, "instructions": INSTRUCTIONS}})
+                "serverInfo": {"name": "vertex-phone", "version": "1"}, "instructions": self._which() + INSTRUCTIONS}})
         if method == "ping":
             return json.dumps({"jsonrpc": "2.0", "id": id_, "result": {}})
         try:

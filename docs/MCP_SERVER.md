@@ -35,6 +35,8 @@ PhoneAI-MCP.exe（windows-transfer/run_mcp.py → phoneai_transfer/mcp_bridge.py
 
 每個工具一個開關（`McpToolSet`、`McpToolsActivity`）：「設定 → 執行任務時 → 遠端 AI 能用的功能」，電腦和 Claude 連接器共用，偏好鍵 `mcp_tool_<名稱>`。關掉的工具不列進 `tools/list`，叫了也會被擋。`close_background` 跟著 `open_app`；`send_to_watch` 看「擴展」頁。`run_task` 是手機自己的 AI 在操作，不受 `tap` 等開關限制。標記：`readOnlyHint`／`destructiveHint` 照實際行為標，平台會照它分組。加新工具要一起加進 `McpToolSet`（`McpToolSetTest` 會查）。
 
+哪一支手機（2026-12-30，使用者：「他不知道哪一台手機」）：`RemoteControl.phone` ＝互傳檔案的裝置名稱（沒取過就用系統的裝置名稱）＋廠牌型號，加在 `initialize` 的說明與 `serverInfo.title`、每個工具描述最前面、每次 `tools/call` 結果最後（`[Phone: …]`）。三處都加，因為平台不一定會把說明給 AI 看，也不一定會重抓清單。
+
 終端命令（2026-12-30，`TermuxRun`；預設關）：`run_termux`（`command` 最多 2000 字、`timeout_s` 1～600，預設 60）。走 Termux 官方 RUN_COMMAND 介面（`com.termux.app.RunCommandService`，結果用 PendingIntent 送回），以 Termux 自己的身分跑 `timeout … bash -c`。
 - 終端分成三個工具（使用者 2026-12-30 選的，平台上才能各自開關），`ShellRun` 做另外兩個：`run_adb`（adb 身分，優先走 Shizuku，沒有就用 root 降成 uid 2000；執行前核對身分，讀不到 API Key）、`run_root`（root，讀得到 API Key；輸出裡剛好出現的金鑰原文會遮住，但擋不住刻意換編碼）。都預設關，確認規則跟 `run_termux` 一樣。
 - `run_adb`／`run_root` 能模擬點擊、`run_root` 能改偏好設定，等於不受其他開關限制（畫面上有寫）；「遠端 AI 能用的功能」那一頁開著時不執行。

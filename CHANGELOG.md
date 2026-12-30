@@ -5,6 +5,8 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+- 接了好幾支手機時，Claude 分得出是哪一支了：連線說明、每個工具和每次回應都帶上手機名稱和型號。到「設定 → 執行任務時 → 遠端 AI 能用的功能」可以改名（每支手機都要更新）｜With several phones connected, Claude can now tell which one it is using: the connection info, every tool and every reply carry the phone's name and model. Rename it in Settings → While a task runs → Features the remote AI can use (update each phone)
+
 ## 1.0.2010
 
 - 遠端 AI 的功能依權限拆得更細，在手機和 Claude 的連接器設定裡都能各自開關：終端命令分成 Termux、ADB、root 三個（後兩個是新的，預設關；root 讀得到 Vertex 存的 API Key，只在需要時打開），寫檔案分成新增、接在後面寫、換掉內容三個｜Remote AI features are split by permission, so you can switch each one on the phone and in Claude's connector settings: terminal commands are now three tools, Termux, ADB and root (the last two are new and off by default; root can read the API keys saved in Vertex, so turn it on only when needed), and writing files is now create, add to the end, and replace
