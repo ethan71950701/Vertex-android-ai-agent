@@ -31,7 +31,7 @@ PhoneAI-MCP.exe（windows-transfer/run_mcp.py → phoneai_transfer/mcp_bridge.py
 動檔案（2026-12-30，`PhoneFileOps`；預設關）：`find_files`（用檔名找，唯讀、預設開）、`move_file`（搬移、改名）、`copy_file`（最多 2000 個檔案、2 GB）、`create_folder`、`write_file`（UTF-8；create／append／overwrite，一次 60000 字）、`delete_file`。
 - 範圍跟看檔案一樣（只有 /sdcard，敏感檔不碰），另外整個 `Android/` 不能動，DCIM、Download 這類系統資料夾本身不能搬走或刪掉（裡面的可以）。
 - 從不蓋掉已有的檔案。刪除和 overwrite 都是把舊的搬到 `/sdcard/Vertex_Trash/時間/原本的路徑`，只有使用者自己能清空。
-- 先算好目的地（`plan`）再在手機上問：刪除、overwrite 每次都問；其他可選「不再問」10 分鐘，跟看檔案的同意分開。
+- 先算好目的地（`plan`）再在手機上問：刪除、overwrite 每次都問；搬移、改名不問（使用者 2026-12-30 要的；搬進 `Vertex_Trash` 等於刪除，照樣問）；其他可選「不再問」10 分鐘，跟看檔案的同意分開。
 
 每個工具一個開關（`McpToolSet`、`McpToolsActivity`）：「設定 → 執行任務時 → 遠端 AI 能用的功能」，電腦和 Claude 連接器共用，偏好鍵 `mcp_tool_<名稱>`。關掉的工具不列進 `tools/list`，叫了也會被擋。`close_background` 跟著 `open_app`；`send_to_watch` 看「擴展」頁。`run_task` 是手機自己的 AI 在操作，不受 `tap` 等開關限制。加新工具要一起加進 `McpToolSet`（`McpToolSetTest` 會查）。
 
@@ -42,14 +42,16 @@ PhoneAI-MCP.exe（windows-transfer/run_mcp.py → phoneai_transfer/mcp_bridge.py
 2. 每個遠端動作都記進互傳紀錄，並跳「某某正在遠端操作」通知（一分鐘沒動作自動消失），上面有「停止遠端操作」：關掉開關、停掉遠端叫的任務。
 3. 手機上確認（沒回應＝不同意，最多等 2 分鐘）：
    - 前景是受保護的 App（銀行、支付、密碼管理、使用者標記的）或登入頁（有密碼框）：讀畫面或操作前先問（可選「不再問」，對這台電腦有效 10 分鐘）。
-   - `tap`／`long_press` 點到的元件（`ElementList.labelAt` 找座標上最小的可點元件）名稱是敏感字（付款、傳送、刪除…）：每次都問。
+   - `tap`／`long_press` 點到的元件（`ElementList.at` 由上層視窗往下找座標上最小的可點元件）是敏感操作（付款、傳送、刪除、安裝…）：每次都問。判斷在 `SensitiveGate`（純 Java，`SensitiveGateTest`）：名詞和狀態（待刪除、已安裝、安裝檔案）、輸入框、清單裡的檔案不算；元件裡任何一段文字剛好就是一個動作（「刪除」「永久刪除」）一定算；分不出來就問。`screen_read` 的 sensitive 標記用同一套判斷。判斷前先 `ElementList.fresh()` 丟掉無障礙快取，清單重新整理後才不會拿到上一個項目的文字。
    - 輸入框有字時 `press_key enter`（可能送出訊息）：問（可選 10 分鐘不再問）。
    - `open_app` 開受保護的 App：問。
    - `run_task` 照自動操作原本的規則問。
+   - 「不再詢問」（`mcp_never_ask`，預設關，在「遠端 AI 能用的功能」最上面）：打開後以上除了 `run_task` 都不問，改檔案也不問；`screen_read` 的標記會改成提醒 Claude 手機不會問。只有使用者能打開：那一頁在哪個螢幕上開著，`AgentLoop.execute` 就不在那個螢幕執行任何觸控和打字（遠端、`run_task`、手機自己的 AI 都一樣），打開時的對話框也擋掉剛注入的觸控。擋掉的檔案、連接器登入、App 自己的「背景螢幕不開銀行 App」不受影響。
 4. 跟手機上的自動操作共用同一道門（`AgentLoop.GATE`）：手機正在自動操作時遠端動作回「忙碌」。
 5. 參數檢查在 `McpServerCore.checkArgs`（座標範圍、按鍵白名單、文字長度），不合法的不會送到執行函式。
 
 ## 限制
 - 手機重開機後要打開 App 一次，伺服器才會再開起來。
-- 低階動作沒有「任務」可以比對，所以敏感字一律問（自動操作裡任務本身提到的字不會問）。
+- 低階動作沒有「任務」可以比對，所以敏感操作一律問（自動操作裡任務本身提到的字不會問）。
+- 沒有文字也沒有描述的圖示按鈕（例如只有圖案的傳送鈕）認不出來，不會問。
 - 視窗版 `PhoneAI.exe --mcp`：`mcp_bridge._std_streams` 在 `sys.stdin` 是 None 時直接拿 Windows 標準輸入輸出代碼，但單檔視窗版的子行程可能根本沒拿到管線；請用 `PhoneAI-MCP.exe`。

@@ -113,7 +113,7 @@ public class ConfirmActivity extends Activity {
      * 對話框是自己的一個視窗：上面 Activity 的 dispatchTouchEvent 收不到按鈕上的觸控，所以防誤按要直接裝在按鈕上。
      * AI 剛送出觸控的一小段時間內，按鈕不接受觸控（AI 或遠端的點擊不能替使用者按「是」）。
      */
-    private static void guardButtons(androidx.appcompat.app.AlertDialog d) {
+    static void guardButtons(androidx.appcompat.app.AlertDialog d) {
         if (d == null) return;
         android.view.View.OnTouchListener block = (v, ev) -> AgentLoop.injectedRecently();   // 回傳 true＝吃掉這次觸控
         for (int which : new int[]{android.content.DialogInterface.BUTTON_POSITIVE, android.content.DialogInterface.BUTTON_NEGATIVE, android.content.DialogInterface.BUTTON_NEUTRAL}) {

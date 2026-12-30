@@ -7,10 +7,29 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.widget.LinearLayout;
 
-/** 遠端 AI 能用的功能：每個工具一個開關（清單與預設值在 McpToolSet），改了馬上生效。 */
+/**
+ * 遠端 AI 能用的功能：「不再詢問」總開關，加上每個工具一個開關（清單與預設值在 McpToolSet），改了馬上生效。
+ * 只有使用者能改：這一頁開著的時候，遠端和手機自己的 AI 在這個螢幕上的點擊、滑動、打字都不執行（AgentLoop.execute）。
+ */
 public class McpToolsActivity extends Activity {
     private LinearLayout box;
     private boolean shownAccess;
+    /** 現在看得到的這一頁（主螢幕、背景螢幕都可能有）。 */
+    private static final java.util.Set<McpToolsActivity> OPEN = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    static boolean isOpenOn(int display) {
+        for (McpToolsActivity a : OPEN) {
+            android.view.Display d = a.getDisplay();
+            if (d == null || d.getDisplayId() == display) return true;
+        }
+        return false;
+    }
+
+    @Override protected void onStart() { super.onStart(); OPEN.add(this); }
+
+    @Override protected void onStop() { OPEN.remove(this); super.onStop(); }
+
+    @Override protected void onDestroy() { OPEN.remove(this); super.onDestroy(); }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -26,6 +45,20 @@ public class McpToolsActivity extends Activity {
 
     /** 從系統權限頁回來：提示卡要跟著變。 */
     @Override protected void onResume() { super.onResume(); if (shownAccess != TransferStore.hasAllFiles()) build(); }
+
+    /** 打開前再講一次會少問什麼；沒按「打開」就撥回去。關掉不用問。 */
+    private void neverAskChanged(android.widget.CompoundButton v, boolean on) {
+        if (on == RemoteControl.neverAsk(this)) return;   // 自己撥回去的
+        if (!on) { RemoteControl.setNeverAsk(this, false); return; }
+        v.setChecked(false);
+        if (AgentLoop.injectedRecently()) return;   // 剛剛的觸控可能是 AI 送的
+        ConfirmActivity.guardButtons(new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle(L.t("手機不再跳確認？"))
+                .setMessage(L.t("之後 Claude 按付款、傳送、刪除、安裝，或打開登入頁和銀行 App，手機都會直接做，不會先問你。隨時可以回來關掉。"))
+                .setNegativeButton(L.t("取消"), null)
+                .setPositiveButton(L.t("打開"), (d, w) -> { RemoteControl.setNeverAsk(this, true); v.setChecked(true); })
+                .show());
+    }
 
     private void build() {
         shownAccess = TransferStore.hasAllFiles();
@@ -43,6 +76,9 @@ public class McpToolsActivity extends Activity {
                 }
             }));
         }
+        Ui.section(this, box, L.t("手機上的確認"));
+        Ui.switchRow(this, box, 0, 1, "shield", L.t("不再詢問"), L.t("預設關。打開後，Claude 和已配對的電腦操作這支手機時都不再跳確認，包括付款、傳送、刪除、安裝、登入頁、銀行 App，還有看檔案和改檔案，要不要先問就看 Claude 那邊的設定。「做整個任務」還是會問；擋掉的資料夾、密碼檔和聊天資料庫一樣不給看"),
+                RemoteControl.neverAsk(this), this::neverAskChanged);
         final android.content.SharedPreferences cfg = getSharedPreferences("cfg", MODE_PRIVATE);
         for (McpToolSet.Group g : McpToolSet.GROUPS) {
             Ui.section(this, box, L.t(g.title));

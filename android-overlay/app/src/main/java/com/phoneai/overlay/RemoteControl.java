@@ -23,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * ③每次遠端動作都記進互傳紀錄，並跳一則通知，上面有「停止遠端操作」（直接關掉開關，正在跑的任務也停）。
  * ④受保護的 App（銀行、支付、密碼管理）與登入頁：先在手機上問；點到看起來敏感的按鈕（付款、傳送、刪除…）每次都問；
  * 輸入框有字時按 Enter（可能送出訊息）要問。確認框沒回應＝不同意。
+ * 使用者可以在「遠端 AI 能用的功能」打開「不再詢問」（預設關）：④和改檔案的確認都不跳，直接做；run_task 照樣問，擋掉的檔案照樣擋。
  * Claude 連接器（ClaudeConnector／ConnectorServer，經通道從網路連進來、OAuth 驗證）也走這裡，對方編號是 CONNECTOR，
  * 開關、停止鍵與同意紀錄跟電腦的分開，確認規則完全一樣。
  */
@@ -40,6 +41,25 @@ final class RemoteControl {
     /** 對方編號|類別（套件名稱、enter）→ 同意到什麼時候。 */
     private static final Map<String, Long> APPROVED = new ConcurrentHashMap<>();
     private static volatile String remoteTask;   // 正在跑遠端叫的 run_task：是誰叫的（沒有＝null）
+
+    /** 「不再詢問」總開關（預設關）。只有使用者能在 McpToolsActivity 打開；那一頁開著時，遠端和手機自己的 AI 的觸控一律不執行。 */
+    static final String PREF_NEVER_ASK = "mcp_never_ask";
+
+    static boolean neverAsk(Context c) { return cfg(c).getBoolean(PREF_NEVER_ASK, false); }
+
+    static void setNeverAsk(Context c, boolean on) {
+        cfg(c).edit().putBoolean(PREF_NEVER_ASK, on).apply();
+        TransferStore.log(c, on ? L.t("已開啟：遠端操作不再詢問") : L.t("已關閉：遠端操作不再詢問"));
+    }
+
+    /** 遠端單一動作的確認。「不再詢問」開著就直接同意，並記進紀錄。 */
+    private static int askTri(Context c, String msg, boolean offerSkip) {
+        if (!neverAsk(c)) return ConfirmActivity.askTri(c, msg, offerSkip);
+        TransferStore.log(c, L.t("「不再詢問」開著：上面這個動作本來會先問你"));   // 不記內容：確認文字裡可能有輸入框的字或檔案內容
+        return 1;
+    }
+
+    private static boolean ask(Context c, String msg) { return askTri(c, msg, false) >= 1; }
 
     private static SharedPreferences cfg(Context c) { return c.getSharedPreferences("cfg", Context.MODE_PRIVATE); }
 
@@ -122,11 +142,12 @@ final class RemoteControl {
         if (BgDisplay.remote) BgDisplay.keepRemote(); else BgDisplay.stopIfLingering();   // 遠端開的背景螢幕：讀畫面也算有在用，延長保留時間
         if ("close_background".equals(name)) return run(c, new JSONObject().put("action", "close_background"), null);
 
+        ElementList.fresh();   // 讀現在的畫面，不要用快取裡的舊文字判斷
         String fg = ElementList.foregroundPackage();
         Set<String> ok = approvedFor(peer);
         String[] sens = ProtectedApps.sensitive(c, fg, ok);   // 金融／支付／密碼管理，或畫面有密碼輸入框
         if (sens != null) {
-            int ans = ConfirmActivity.askTri(c, String.format(L.t("「%s」想遠端讀取或操作這支手機。"), who) + "\n" + sens[1], true);
+            int ans = askTri(c, String.format(L.t("「%s」想遠端讀取或操作這支手機。"), who) + "\n" + sens[1], true);
             if (ans == 0) return declined();
             if (ans == 2) approve(peer, sens[0]);
         }
@@ -134,7 +155,7 @@ final class RemoteControl {
         if (sens == null) {   // 讀不到畫面就認不出銀行 App 和「付款」按鈕：以前會直接做，現在先問
             String blind = RemoteGuard.blindKey(name, a.optString("key"), fg, ElementList.collect(wh[0], wh[1]).isEmpty());
             if (blind != null && !ok.contains(blind)) {
-                int ans = ConfirmActivity.askTri(c, String.format(L.t("「%s」想遠端操作這支手機（%s），但 Vertex 現在讀不到畫面上的內容（無障礙沒開，或這個 App 不給讀），沒辦法判斷是不是銀行、付款或傳送。要允許嗎？"), who, what(name, a)), true);
+                int ans = askTri(c, String.format(L.t("「%s」想遠端操作這支手機（%s），但 Vertex 現在讀不到畫面上的內容（無障礙沒開，或這個 App 不給讀），沒辦法判斷是不是銀行、付款或傳送。要允許嗎？"), who, what(name, a)), true);
                 if (ans == 0) return declined();
                 if (ans == 2) approve(peer, blind);
             }
@@ -150,9 +171,10 @@ final class RemoteControl {
             }
             case "tap": case "long_press": {
                 double x = a.optDouble("x"), y = a.optDouble("y");
-                String label = ElementList.labelAt((int) Math.round(x * wh[0] / 1000.0), (int) Math.round(y * wh[1] / 1000.0));
-                if (AgentLoop.isSensitiveLabel(label) && !AgentLoop.isStatusLabel(label)
-                        && !ConfirmActivity.ask(c, String.format(L.t("「%s」要遠端點「%s」，看起來是敏感操作（付款、傳送、刪除…）。要允許嗎？"), who, label)))
+                ElementList.fresh();   // 上面可能等使用者回答等了一陣子，畫面已經變了
+                ElementList.Spot spot = ElementList.at((int) Math.round(x * wh[0] / 1000.0), (int) Math.round(y * wh[1] / 1000.0), wh[1]);
+                String label = spot.label;
+                if (spot.sensitive != null && !ask(c, String.format(L.t("「%s」要遠端點「%s」，看起來是敏感操作（付款、傳送、刪除…）。要允許嗎？"), who, spot.sensitive)))
                     return declined();
                 JSONObject act = new JSONObject().put("action", "tap".equals(name) ? "tap" : "longpress").put("x", x).put("y", y);
                 if (a.has("ms")) act.put("ms", a.optInt("ms"));
@@ -168,7 +190,7 @@ final class RemoteControl {
                 if ("enter".equals(k)) {
                     String typed = focusedText(wh);
                     if (!typed.isEmpty() && !ok.contains("enter")) {   // 輸入框有字：按 Enter 可能就把訊息送出去了
-                        int ans = ConfirmActivity.askTri(c, String.format(L.t("「%s」要遠端按 Enter，可能會送出輸入框裡的「%s」。要允許嗎？"), who, typed), true);
+                        int ans = askTri(c, String.format(L.t("「%s」要遠端按 Enter，可能會送出輸入框裡的「%s」。要允許嗎？"), who, typed), true);
                         if (ans == 0) return declined();
                         if (ans == 2) approve(peer, "enter");
                     }
@@ -180,7 +202,7 @@ final class RemoteControl {
                 String pkg = n.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+") && installed(c, n) ? n : AgentLoop.findPackage(c, n);
                 if (pkg == null) return McpServerCore.Result.fail("No installed app named \"" + n + "\". Call list_apps to see the names.");
                 if (ProtectedApps.isProtected(c, pkg) && !ok.contains(pkg)) {
-                    int ans = ConfirmActivity.askTri(c, String.format(L.t("「%s」想遠端開啟「%s」（金融／支付類，或你標記保護的 App）。要允許嗎？"), who, ProtectedApps.label(c, pkg)), true);
+                    int ans = askTri(c, String.format(L.t("「%s」想遠端開啟「%s」（金融／支付類，或你標記保護的 App）。要允許嗎？"), who, ProtectedApps.label(c, pkg)), true);
                     if (ans == 0) return declined();
                     if (ans == 2) approve(peer, pkg);
                 }
@@ -242,7 +264,7 @@ final class RemoteControl {
         PhoneFiles.Resolved r = PhoneFiles.resolve(root, path);
         if (r.error != null) return McpServerCore.Result.fail("Error: " + r.error);
         if (!approvedFor(peer).contains("files")) {
-            int ans = ConfirmActivity.askTri(c, String.format(L.t("「%s」想讀取這支手機的檔案：%s\n只能看、不能改；App 私人資料、聊天資料庫、密碼與金鑰檔不給看。要允許嗎？"), who, PhoneFiles.shown(root, r.file)), true);
+            int ans = askTri(c, String.format(L.t("「%s」想讀取這支手機的檔案：%s\n只能看、不能改；App 私人資料、聊天資料庫、密碼與金鑰檔不給看。要允許嗎？"), who, PhoneFiles.shown(root, r.file)), true);
             if (ans == 0) return declined();
             if (ans == 2) approve(peer, "files");
         }
@@ -274,7 +296,7 @@ final class RemoteControl {
 
     /**
      * 改手機檔案（搬移、複製、建資料夾、寫文字檔、刪除）。先算好要做什麼、目的地在哪，再問使用者；
-     * 刪除和覆寫每次都問，其他可以選「不再問」（10 分鐘，跟讀檔案的同意分開）。
+     * 刪除和覆寫每次都問，其他可以選「不再問」（10 分鐘，跟讀檔案的同意分開）。搬移、改名不問（使用者要的）：不會蓋掉檔案，搬得回來；搬進垃圾桶等於刪除，照樣問。
      */
     private static McpServerCore.Result changeFiles(Context c, String peer, String who, String name, JSONObject a) {
         if (!TransferStore.hasAllFiles())
@@ -283,10 +305,10 @@ final class RemoteControl {
         PhoneFileOps.Plan p = PhoneFileOps.plan(root, name, a.optString("from"), a.optString("to"), a.optString("path"), a.optString("text"), a.optString("mode", "create"));
         if (p.error != null) return McpServerCore.Result.fail("Error: " + p.error);
         String msg = String.format(L.t("「%s」想改這支手機的檔案。"), who) + "\n\n" + describe(root, p);
-        if ("delete_file".equals(name) || p.replaces) {
-            if (!ConfirmActivity.ask(c, msg)) return declined();
-        } else if (!approvedFor(peer).contains("files_write")) {
-            int ans = ConfirmActivity.askTri(c, msg + "\n\n" + L.t("選「不再問」的話，10 分鐘內搬移、複製、建立資料夾、寫新檔和接在後面寫都不再問；刪除和換掉內容還是每次問。"), true);
+        if ("delete_file".equals(name) || p.replaces || p.toTrash()) {
+            if (!ask(c, msg)) return declined();
+        } else if (!"move_file".equals(name) && !approvedFor(peer).contains("files_write")) {
+            int ans = askTri(c, msg + "\n\n" + L.t("選「不再問」的話，10 分鐘內複製、建立資料夾、寫新檔和接在後面寫都不再問；刪除和換掉內容還是每次問。"), true);
             if (ans == 0) return declined();
             if (ans == 2) approve(peer, "files_write");
         }
@@ -326,7 +348,8 @@ final class RemoteControl {
     // ---------- 讀畫面 ----------
 
     private static String screenText(Context c, String fg, int[] wh) {
-        List<JSONObject> els = ElementList.collect(wh[0], wh[1]);
+        List<JSONObject> els = ElementList.collect(wh[0], wh[1], true);
+        String mark = neverAsk(c) ? " [sensitive: the phone will NOT ask; make sure the user wants this]" : " [sensitive: phone will ask the user]";
         StringBuilder sb = new StringBuilder();
         sb.append("App: ").append(appName(c, fg)).append('\n');
         if (BgDisplay.active && BgDisplay.remote) sb.append("Where: background screen (the user watches it in a small preview window; call close_background when done)\n");
@@ -338,7 +361,7 @@ final class RemoteControl {
             String t = o.optString("t");
             sb.append(o.optInt("n")).append(". ").append(kind).append(o.optBoolean("f") ? " (focused)" : "")
                     .append(" \"").append(t).append("\" @").append(o.optInt("x")).append(',').append(o.optInt("y"));
-            if (AgentLoop.isSensitiveLabel(t) && !AgentLoop.isStatusLabel(t)) sb.append(" [sensitive: phone will ask the user]");
+            if (o.optBoolean("s")) sb.append(mark);
             sb.append('\n');
         }
         return sb.toString();
