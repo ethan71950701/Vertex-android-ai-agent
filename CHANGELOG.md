@@ -5,6 +5,8 @@ Each entry is written as "中文｜English"; the app shows the half that matches
 
 ## Unreleased
 
+## 1.0.2008
+
 - 讓 Claude 或電腦操作手機時少跳不必要的確認：開資料夾、選檔案、點輸入框、搬移檔案不再問；付款、傳送、刪除、安裝、登入頁和銀行 App 照樣先問你｜Fewer needless confirmations when Claude or a PC controls the phone: opening folders, selecting files, tapping text boxes and moving files no longer ask; paying, sending, deleting, installing, login pages and banking apps still ask you first
 - 「遠端 AI 能用的功能」新增「不再詢問」總開關，預設關：打開後手機完全不跳確認，要不要先問就看 Claude 那邊的設定。這一頁只有你自己能改，AI 點不了｜New "Don't ask again" master switch in Features the remote AI can use, off by default: when on, the phone never asks and it's up to the settings on Claude's side. Only you can change this page; the AI can't tap on it
 - 清單重新整理後，讀畫面會重新讀一次，不再用舊的文字｜After a list refreshes, reading the screen now reads it again instead of using old text
